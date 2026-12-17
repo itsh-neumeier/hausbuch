@@ -102,9 +102,26 @@ def building_info(s: Session, b: Billing, st: dict) -> dict:
 
     bld = s.get(Building, b.building_id) if b.building_id else None
     if bld is None:
-        return {k: st[k] for k in ("building_title", "building_address", "building_id")}
+        return {**{k: st[k] for k in ("building_title", "building_address", "building_id")},
+                "kind": "nebenkosten", "bill_label": "Nebenkosten"}
     return {"building_title": bld.title or "Nebenkostenabrechnung", "building_address": bld.address or "",
-            "building_id": bld.code or "", "building_name": bld.name or ""}
+            "building_id": bld.code or "", "building_name": bld.name or "", "kind": bld.kind or "nebenkosten",
+            "bill_label": bill_label(bld)}
+
+
+def bill_label(bld) -> str:
+    """Kurzname für Titel, Verwendungszweck und Dateinamen, z. B. „Nebenkosten“ oder „IPTV & Internet“."""
+    if bld is None:
+        return "Nebenkosten"
+    return (bld.bill_label or "").strip() or ("Nebenkosten" if (bld.kind or "nebenkosten") == "nebenkosten"
+                                              else (bld.title or "Abrechnung"))
+
+
+def naming(b: Billing) -> dict:
+    """Bezeichnungen einer Abrechnung (aus dem Ergebnis, sonst Standard)."""
+    info = (b.result or {}).get("building") or {}
+    return {"title": info.get("building_title") or "Nebenkostenabrechnung",
+            "label": info.get("bill_label") or "Nebenkosten", "kind": info.get("kind") or "nebenkosten"}
 
 
 def energy_entities(st: dict[str, str]) -> calc.EnergyEntities:
@@ -332,6 +349,12 @@ def recompute(s: Session, b: Billing, daily: bool = True, store: bool = True) ->
                            "payment_days", "invoice_text")
     }
     result["building"] = building_info(s, b, st)
+    if result["building"].get("kind") == "leistungen":  # reine Leistungsabrechnung: ohne Strom
+        for rp in result["parties"]:
+            rp["lines"] = [l for l in rp["lines"] if (l.get("group") or "strom") != "strom"]
+            rp["groups"] = [dict(g, label="Leistungen" if g["key"] == "fix" else g["label"])
+                            for g in (rp.get("groups") or []) if g["key"] != "strom"]
+        result["warnings"] = [w for w in result["warnings"] if not re.search(r"kWh|Börsenpreis|Messwerte", w)]
     result["computed_at"] = datetime.now().isoformat(timespec="seconds")
     if store:
         b.result = result
@@ -408,6 +431,16 @@ def send_invoices(s: Session, b: Billing, party_ids: list[int] | None = None,
     parties = {p.id: p for p in s.query(Party).all()}
     sent = {k: dict(v) for k, v in (b.sent or {}).items()}
     report = []
+    nm = naming(b)
+    from .db import Building
+
+    bld = s.get(Building, b.building_id) if b.building_id else None
+    subject_tpl = (bld.mail_subject if bld and bld.mail_subject else "") or st["mail_subject"]
+    body_tpl = (bld.mail_body if bld and bld.mail_body else "") or st["mail_body"]
+    if bld is not None and nm["kind"] != "nebenkosten" and not bld.mail_subject:
+        subject_tpl = subject_tpl.replace("Nebenkostenabrechnung", nm["title"])
+    if bld is not None and nm["kind"] != "nebenkosten" and not bld.mail_body:
+        body_tpl = body_tpl.replace("Nebenkostenabrechnung", nm["title"])
     for rp in (b.result or {}).get("parties", []):
         pid = rp["id"]
         if party_ids is not None and pid not in party_ids:
@@ -424,7 +457,9 @@ def send_invoices(s: Session, b: Billing, party_ids: list[int] | None = None,
             "betrag": render.fmt_eur(rp["total"]),
             "faellig": render.fmt_date(render.due_date(b)),
             "absender": st["landlord_name"],
-            "gebaeude": st["building_address"],
+            "gebaeude": (b.result or {}).get("building", {}).get("building_address") or st["building_address"],
+            "titel": nm["title"],
+            "bezeichnung": nm["label"],
         })
         pdf = None
 
@@ -436,10 +471,10 @@ def send_invoices(s: Session, b: Billing, party_ids: list[int] | None = None,
             else:
                 try:
                     pdf = render.invoice_pdf(b, rp)
-                    body = st["mail_body"].format_map(fields)
+                    body = body_tpl.format_map(fields)
                     mailer.send_mail(
                         to=to,
-                        subject=st["mail_subject"].format_map(fields),
+                        subject=subject_tpl.format_map(fields),
                         body=body,
                         attachments=[(render.pdf_name(b, rp), pdf)],
                         bcc=_split_addr(st["mail_bcc"]),
@@ -492,18 +527,20 @@ def invoice_mail_html(st: dict, b: Billing, rp: dict, party: Optional[Party], bo
     """Formatierte Abrechnungs-Mail: Text aus der Vorlage + Übersicht (Betrag, Fälligkeit, Konto) + PDF-Hinweis."""
     period = render.period_text(b)
     unit = rp.get("unit_id", "")
+    nm = naming(b)
+    info = (b.result or {}).get("building") or {}
     facts = [("Wohneinheit", rp["name"] + (f" ({unit})" if unit else ""), False),
              ("Zeitraum", period, False),
              ("Betrag", render.fmt_eur(rp["total"]), True),
              ("Zahlbar bis", render.fmt_date(render.due_date(b)), False)]
     if st.get("landlord_iban"):
         facts.append(("Konto (IBAN)", st["landlord_iban"], False))
-        facts.append(("Verwendungszweck", f"Nebenkosten {b.period_start:%m/%Y} {unit or rp['name']}", False))
+        facts.append(("Verwendungszweck", f"{nm['label']} {b.period_start:%m/%Y} {unit or rp['name']}", False))
     portal = f"{config.app_base_url}/" if (party is not None and party.portal and config.app_base_url) else ""
     return mailer.render_html(
-        title=f"Ihre Nebenkostenabrechnung {b.period_start:%m/%Y}",
+        title=f"Ihre {nm['title']} {b.period_start:%m/%Y}",
         preheader=f"{rp['name']}: {render.fmt_eur(rp['total'])} für {period}",
-        brand=st.get("building_title") or "Nebenkostenabrechnung", brand_sub=st.get("building_address", ""),
+        brand=nm["title"], brand_sub=info.get("building_address") or st.get("building_address", ""),
         paragraphs=paragraphs(body), facts=facts, attachment=render.pdf_name(b, rp),
         button_url=portal, button_label="Alle Abrechnungen in „Mein Zuhause“",
         footer=mail_footer(st))
@@ -920,3 +957,64 @@ def daily_report(s: Session, b: Billing, st: dict, db_parties: list, allocs: lis
         alloc_rows.append({"id": a.id, "name": a.name, "type": a.source_type, "unit": unit,
                            "house": house_list, "parties": shares})
     return {"days": days, "parties": {str(k): v for k, v in parties.items()}, "mix": mix, "allocs": alloc_rows}
+
+
+# --------------------------------------------------------------------------- wiederkehrende Leistungsabrechnung
+def _month_end(d):
+    from datetime import timedelta as _td
+
+    nxt = (d.replace(day=28) + _td(days=4)).replace(day=1)
+    return nxt - _td(days=1)
+
+
+def recurring_tick(s: Session, today=None) -> list[str]:
+    """Gebäude mit „monatlich automatisch“: Abrechnung für den laufenden Monat bzw. Vormonat anlegen (je Monat
+    einmal), berechnen und – falls eingestellt – abschließen und versenden."""
+    from datetime import date as _date, timedelta as _td
+
+    from .db import Building
+
+    today = today or _date.today()
+    out = []
+    for bld in s.query(Building).filter(Building.recurring.is_(True), Building.kind == "leistungen",
+                                        Building.active.is_(True)):
+        if today.day < (bld.recurring_day or 1):
+            continue
+        start = today.replace(day=1) if bld.recurring_period != "vormonat" else (today.replace(day=1) - _td(days=1)).replace(day=1)
+        ym = start.strftime("%Y-%m")
+        if (bld.recurring_last or "") >= ym:
+            continue
+        exists = s.query(Billing).filter(Billing.building_id == bld.id, Billing.period_start == start).first()
+        if exists is None:
+            st = get_settings(s)
+            b = Billing(values={}, amounts={}, result={}, sent={}, building_id=bld.id, period_start=start,
+                        period_end=_month_end(start), title=f"{bill_label(bld)} {start:%m/%Y}", grid_kwh=None,
+                        energy_cost_net=0.0, fixed_cost_net=0.0, spot_price_ct=0.0,
+                        vat_rate=(float(str(st.get("vat_rate") or "19").replace(",", ".")) or 0) / 100)
+            s.add(b)
+            s.flush()
+            recompute(s, b)
+            msg = f"{bld.label}: {b.title} angelegt"
+            if bld.recurring_send:
+                b.status = "final"
+                if st["portal_auto_publish"]:
+                    b.published = True
+                s.commit()
+                if can_send(st):
+                    report = send_invoices(s, b, only_unsent=True)
+                    ok = sum(1 for _, good, _ in report if good)
+                    msg += f", abgeschlossen, {ok} versendet" + (f", {len(report) - ok} fehlgeschlagen" if len(report) > ok else "")
+                if b.published:
+                    try:
+                        notify.billing_published(s, b)
+                    except Exception:  # noqa: BLE001
+                        pass
+            out.append(msg)
+            try:
+                notify.to_admins(s, "push_admin_sent", f"{b.title} erstellt", msg, url=f"/admin/billings/{b.id}",
+                                 tag=f"recurring-{bld.id}-{ym}")
+            except Exception:  # noqa: BLE001
+                pass
+        bld.recurring_last = ym
+        s.commit()
+    return out

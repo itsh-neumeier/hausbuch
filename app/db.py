@@ -32,6 +32,15 @@ class Building(Base):
     name: Mapped[str] = mapped_column(String(200), default="")  # Anzeigename, z. B. „Köttmannsdorfer Hauptstraße 56“
     address: Mapped[str] = mapped_column(Text, default="")
     title: Mapped[str] = mapped_column(String(200), default="Nebenkostenabrechnung")  # Titel der Abrechnung
+    kind: Mapped[str] = mapped_column(String(12), default="nebenkosten")  # nebenkosten (mit Strom) | leistungen (ohne)
+    bill_label: Mapped[str] = mapped_column(String(60), default="")  # Kurzname, z. B. „IPTV & Internet“ (Titel, Zweck)
+    mail_subject: Mapped[str] = mapped_column(String(200), default="")  # leer = Vorlage aus den Einstellungen
+    mail_body: Mapped[str] = mapped_column(Text, default="")
+    recurring: Mapped[bool] = mapped_column(Boolean, default=False)  # monatlich automatisch abrechnen
+    recurring_period: Mapped[str] = mapped_column(String(10), default="monat")  # monat (laufender) | vormonat
+    recurring_day: Mapped[int] = mapped_column(Integer, default=1)
+    recurring_send: Mapped[bool] = mapped_column(Boolean, default=False)  # gleich abschließen und versenden
+    recurring_last: Mapped[str] = mapped_column(String(7), default="")  # JJJJ-MM zuletzt erstellt
     photo: Mapped[Optional[bytes]] = mapped_column(LargeBinary, nullable=True)  # zugeschnitten, quadratisch (JPEG)
     photo_updated: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)

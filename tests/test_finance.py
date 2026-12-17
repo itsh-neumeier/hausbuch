@@ -60,6 +60,11 @@ def test_spielraum_budgets_recurring_and_rules():
             assert exp["Rücklagen (Umbuchung)"]["amount"] == -50.0 and "Kredit & Finanzierung" not in exp  # schon gebucht
             assert d["balance"] == 400.0 and d["low"] == 350.0 and d["room"] == 250.0  # Puffer 100
         assert "Budget(s) aus dem Durchschnitt" in c.post("/admin/finanzen/suggest", data={}).text
+        with SessionLocal() as s:  # Vorschlag hängt vom Stichtag ab → fest auf den 12.11. rechnen
+            for cat in s.query(FinCategory):
+                cat.budget = 0
+            s.commit()
+            finance.suggest_budgets(s, date(2026, 11, 12))
         with SessionLocal() as s:
             d = finance.overview(s, date(2026, 11, 12))
             leb = next(b for b in d["budgets"] if b["cat"].name == "Lebensmittel")
@@ -80,7 +85,7 @@ def test_spielraum_budgets_recurring_and_rules():
             assert finance.budget_alerts(s, date(2026, 11, 12)) == 1  # jetzt überschritten
         c.post(f"/admin/finanzen/budget/{leb_id}", data={"budget": "200"})
         page = c.get("/admin/finanzen/budget?show=offen").text
-        assert "Kiosk Ecke" in page and "Spielraum bis 30.11." in page
+        assert "Kiosk Ecke" in page and "Spielraum bis" in page  # Zeitraum hängt vom heutigen Datum ab
         r = c.post(f"/admin/finanzen/txn/{kid}", data={"category": leb_id, "remember": "1"})
         assert "Regel „KIOSK ECKE“ gemerkt" in r.text
         with SessionLocal() as s:

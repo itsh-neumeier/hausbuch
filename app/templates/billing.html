@@ -83,6 +83,8 @@
 {% endif %}
 
 {% set dly = r.daily or {} %}
+{% set svc = ((r.building or {}).get("kind") == "leistungen") %}
+{% if not svc %}
 <h2>Verbrauch je Tag</h2>
 <div class="card">
 {% if dly.mix or dly.parties or dly.allocs %}
@@ -118,10 +120,12 @@
 </div>
 {% endif %}
 
+{% endif %}
 <form method="post">
-<h2>Rechnung des Stromanbieters</h2>
+<h2>{{ 'Abrechnung' if svc else 'Rechnung des Stromanbieters' }}</h2>
 <div class="card">{% include "_bill_fields.html" %}</div>
 
+{% if not svc %}
 <h2>Verbrauchswerte im Zeitraum</h2>
 <div class="card scroll">
   <p class="muted">{% if b.fetched_at %}Zuletzt aus Home Assistant geladen: {{ b.fetched_at.strftime('%d.%m.%Y %H:%M') }}. {% endif %}Werte können manuell korrigiert werden (Energie kWh, Wasser m³). Zähler (kWh) werden als Differenz,
@@ -142,6 +146,7 @@
 </div>
 
 {% if amount_allocs %}
+{% endif %}
 <h2>Preise / Beträge für Umlagen</h2>
 <div class="card grid">
 {% for a in amount_allocs %}

@@ -39,6 +39,8 @@ async def reminder_loop() -> None:
                 await asyncio.to_thread(notify.waste_tick, s)
             with SessionLocal() as s:
                 await asyncio.to_thread(reserves.monthly_tick, s)
+            with SessionLocal() as s:
+                await asyncio.to_thread(service.recurring_tick, s)
             banking.auto_tick_background()
             audit.monthly_background()
         except Exception:  # noqa: BLE001
@@ -712,6 +714,18 @@ async def building_save(request: Request, bid: int, s: Session = Depends(get_ses
     b.name = str(form.get("name", "")).strip()[:200]
     b.address = str(form.get("address", "")).strip()
     b.title = str(form.get("title", "")).strip()[:200] or "Nebenkostenabrechnung"
+    if form.get("kind_form"):
+        b.kind = "leistungen" if form.get("kind") == "leistungen" else "nebenkosten"
+        b.bill_label = " ".join(str(form.get("bill_label", "")).split())[:60]
+        b.mail_subject = str(form.get("mail_subject", "")).strip()[:200]
+        b.mail_body = str(form.get("mail_body", "")).strip()
+        b.recurring = bool(form.get("recurring")) and b.kind == "leistungen"
+        b.recurring_period = "vormonat" if form.get("recurring_period") == "vormonat" else "monat"
+        try:
+            b.recurring_day = min(max(int(form.get("recurring_day") or 1), 1), 28)
+        except ValueError:
+            b.recurring_day = 1
+        b.recurring_send = bool(form.get("recurring_send"))
     if scope.is_super():
         b.active = bool(form.get("active"))
     msg = "Gespeichert"
@@ -940,7 +954,7 @@ def _apply_bill_form(b: Billing, form, st: dict) -> None:
     b.period_start = date.fromisoformat(str(form.get("period_start")))
     b.period_end = date.fromisoformat(str(form.get("period_end")))
     b.grid_kwh = parse_float(form.get("grid_kwh"), None)
-    b.energy_cost_net = parse_float(form.get("energy_cost_net")) or 0.0
+    b.energy_cost_net = parse_float(form.get("energy_cost_net")) or 0.0  # fehlt bei Leistungsabrechnungen
     b.fixed_cost_net = parse_float(form.get("fixed_cost_net")) or 0.0
     b.spot_price_ct = parse_float(form.get("spot_price_ct")) or 0.0
     b.vat_rate = (parse_float(form.get("vat_rate"), parse_float(st["vat_rate"])) or 0.0) / 100
@@ -962,12 +976,16 @@ async def billing_create(request: Request, s: Session = Depends(get_session)):
     b = Billing(values={}, amounts={}, result={}, sent={})
     _apply_bill_form(b, form, st)
     b.building_id = _pick_building(s, form.get("building_id"))
+    bld = s.get(Building, b.building_id) if b.building_id else None
+    services = bld is not None and bld.kind == "leistungen"
+    if services:  # reine Leistungsabrechnung: keine Stromrechnung
+        b.grid_kwh, b.energy_cost_net, b.fixed_cost_net, b.spot_price_ct = None, 0.0, 0.0, 0.0
     if not b.title:
-        b.title = f"Nebenkosten {b.period_start.strftime('%m/%Y')}"
+        b.title = f"{service.bill_label(bld)} {b.period_start.strftime('%m/%Y')}"
     s.add(b)
     s.commit()
     msg = "Angelegt"
-    if form.get("fetch") and ((config.ha_url and config.ha_token) or st["victron_enabled"]):
+    if not services and form.get("fetch") and ((config.ha_url and config.ha_token) or st["victron_enabled"]):
         try:
             msg = service.fetch_message(await service.fetch_values(s, b))
         except Exception as e:  # noqa: BLE001

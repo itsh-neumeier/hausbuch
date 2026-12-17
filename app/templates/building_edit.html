@@ -9,8 +9,43 @@
   </div>
   <label>Anschrift (erscheint auf der Abrechnung)</label>
   <input type="text" name="address" value="{{ b.address or '' }}" placeholder="Musterstraße 1, 12345 Musterstadt">
-  <label>Titel der Abrechnung</label>
-  <input type="text" name="title" value="{{ b.title or 'Nebenkostenabrechnung' }}">
+  <input type="hidden" name="kind_form" value="1">
+  <h2>Abrechnung</h2>
+  <label>Art der Abrechnung</label>
+  <select name="kind" id="bkind">
+    <option value="nebenkosten" {% if (b.kind or 'nebenkosten') == 'nebenkosten' %}selected{% endif %}>Nebenkosten mit Strom (Stromrechnung, Zählerwerte, Fixkosten &amp; Umlagen)</option>
+    <option value="leistungen" {% if b.kind == 'leistungen' %}selected{% endif %}>Nur Leistungen ohne Strom (z. B. IPTV, Internet &amp; Telefon – wiederkehrende Fixkosten)</option>
+  </select>
+  <div class="grid">
+    <div><label>Titel der Abrechnung (Überschrift im PDF, Mail)</label>
+      <input type="text" name="title" value="{{ b.title or 'Nebenkostenabrechnung' }}" placeholder="z. B. Rechnung Internet &amp; IPTV"></div>
+    <div><label>Kurzname (Abrechnungstitel, Verwendungszweck)</label>
+      <input type="text" name="bill_label" value="{{ b.bill_label or '' }}" maxlength="60" placeholder="{{ 'Nebenkosten' if (b.kind or 'nebenkosten') == 'nebenkosten' else 'z. B. IPTV & Internet' }}"></div>
+  </div>
+  <p class="muted">Beispiel: Titel „Rechnung Internet &amp; IPTV“, Kurzname „IPTV &amp; Internet“ → Abrechnung „IPTV &amp; Internet 12/2026“,
+  Verwendungszweck „IPTV &amp; Internet 12/2026 WE-1“, PDF „Rechnung_Internet_IPTV_2026-12_WE-1.pdf“. Die Positionen kommen aus
+  <a href="/admin/costs{{ '?building=%d'|format(b.id) if b.id }}">Fixkosten &amp; Umlagen</a> dieses Gebäudes.</p>
+  <div id="recurring-box" {% if (b.kind or 'nebenkosten') != 'leistungen' %}hidden{% endif %}>
+    <h3>Monatlich automatisch</h3>
+    <div class="check"><input type="checkbox" name="recurring" id="brec" {% if b.recurring %}checked{% endif %}><label for="brec" style="margin:0">jeden Monat automatisch abrechnen</label></div>
+    <div class="grid">
+      <div><label>Zeitraum</label><select name="recurring_period">
+        <option value="monat" {% if b.recurring_period != 'vormonat' %}selected{% endif %}>laufender Monat (im Voraus)</option>
+        <option value="vormonat" {% if b.recurring_period == 'vormonat' %}selected{% endif %}>Vormonat (nachträglich)</option></select></div>
+      <div><label>am … des Monats</label><input type="number" name="recurring_day" min="1" max="28" value="{{ b.recurring_day or 1 }}"></div>
+    </div>
+    <div class="check"><input type="checkbox" name="recurring_send" id="brs" {% if b.recurring_send %}checked{% endif %}><label for="brs" style="margin:0">gleich abschließen und an die Parteien senden (E-Mail/WhatsApp wie eingestellt) – sonst nur als Entwurf anlegen</label></div>
+    {% if b.recurring_last %}<p class="muted">Zuletzt erstellt für {{ b.recurring_last[5:] }}/{{ b.recurring_last[:4] }}.</p>{% endif %}
+  </div>
+  <details style="margin-top:8px"><summary>Eigener Mail-Text für dieses Gebäude</summary>
+    <p class="muted">Leer = Vorlage aus den Einstellungen. Platzhalter: {name}, {zeitraum}, {betrag}, {faellig}, {we_id}, {titel}, {bezeichnung}, {absender}.</p>
+    <label>Betreff</label><input type="text" name="mail_subject" value="{{ b.mail_subject or '' }}" placeholder="{titel} {zeitraum} – {name}">
+    <label>Text</label><textarea name="mail_body" rows="5" placeholder="Hallo {name},&#10;&#10;anbei die {titel} für {zeitraum}.&#10;Betrag: {betrag}, zahlbar bis {faellig}.">{{ b.mail_body or '' }}</textarea>
+  </details>
+  <script>
+  (() => { const k = document.getElementById('bkind'), box = document.getElementById('recurring-box');
+    k.addEventListener('change', () => { box.hidden = k.value !== 'leistungen'; }); })();
+  </script>
   {% if is_super %}
   <div class="check"><input type="checkbox" name="active" id="ba" {% if b.active %}checked{% endif %}><label for="ba" style="margin:0">aktiv</label></div>
   <input type="hidden" name="managers_form" value="1">

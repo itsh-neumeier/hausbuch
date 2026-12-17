@@ -104,4 +104,6 @@ def invoice_pdf(b: Billing, p: dict) -> bytes:
 
 def pdf_name(b: Billing, p: dict) -> str:
     safe = re.sub(r"[^A-Za-z0-9ÄÖÜäöüß_-]+", "_", p.get("unit_id") or p["name"]).strip("_")
-    return f"Nebenkostenabrechnung_{b.period_start:%Y-%m}_{safe}.pdf"
+    title = ((b.result or {}).get("building") or {}).get("building_title") or "Nebenkostenabrechnung"
+    stem = re.sub(r"[^A-Za-z0-9ÄÖÜäöüß_-]+", "_", title).strip("_") or "Abrechnung"
+    return f"{stem}_{b.period_start:%Y-%m}_{safe}.pdf"

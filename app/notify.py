@@ -155,7 +155,8 @@ def billing_published(s: Session, b: Billing) -> int:
         targets = [u.id for u in users if u.id not in already]
         if not targets:
             continue
-        data = {"title": f"Neue Nebenkostenabrechnung {b.period_start:%m/%Y}",
+        title = ((b.result or {}).get("building") or {}).get("building_title") or "Nebenkostenabrechnung"
+        data = {"title": f"Neue {title} {b.period_start:%m/%Y}",
                 "body": f"{rp['name']}: {render.fmt_eur(rp['total'])} · zahlbar bis {render.fmt_date(render.due_date(b))}",
                 "url": f"/portal/{b.id}", "tag": f"billing-{b.id}"}
         send_to(s, subs_for_users(s, targets), data)

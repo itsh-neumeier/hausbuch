@@ -97,6 +97,8 @@
 {% if g.label and groups|length > 1 %}<tr class="subtotal"><td>Summe {{ g.label }}</td><td></td><td></td><td class="r">{{ g.total|eur }}</td></tr>{% endif %}
 {% endfor %}
 <tr class="total"><td>Gesamtbetrag</td><td></td><td></td><td class="r">{{ p.total|eur }}</td></tr>
+{% set svc = (bld.kind or 'nebenkosten') == 'leistungen' %}
+{% if not svc %}
 {% set ext = p.lines|selectattr('vat_included')|sum(attribute='amount') %}
 <tr class="sub"><td>davon Weitergabe der Lieferantenrechnung (inkl. {{ (b.vat_rate*100)|num(0) }} % MwSt.)<sup>1</sup></td><td></td><td></td><td class="r">{{ ext|eur }}</td></tr>
 <tr class="sub"><td>davon interne Kosten (ohne MwSt.)</td><td></td><td></td><td class="r">{{ (p.total - ext)|eur }}</td></tr>
@@ -104,7 +106,9 @@
 <p class="fn"><sup>1</sup> Netzstrom und Fixkosten werden aus der Rechnung des Stromlieferanten inkl. der dort berechneten
 MwSt. weitergegeben. PV-, Batterie- und Graustrom, Umlagen und sonstige Positionen sind interne Kosten ohne MwSt.
 (Netzanteile von Strom-Umlagen enthalten die MwSt. der Lieferantenrechnung).</p>
+{% else %}</table>{% endif %}
 
+{% if not svc %}
 <div class="box">
   <b>Berechnungsgrundlage</b> –
   Rechnung Stromanbieter{% if b.invoice_no %} Nr. {{ b.invoice_no }}{% endif %}: {{ b.grid_kwh|num(1) }} kWh Netzbezug,
@@ -117,9 +121,10 @@ MwSt. weitergegeben. PV-, Batterie- und Graustrom, Umlagen und sonstige Position
   <tr><td>Preis</td>{% for src in r.sources %}{% if src.share > 0 or src.key == 'grid' %}<td class="r">{{ (src.price*100)|num(2) }} ct/kWh {{ 'brutto' if src.key == 'grid' else 'netto' }}</td>{% endif %}{% endfor %}</tr>
   </table></div>
 </div>
+{% endif %}
 
 <div class="foot">Bitte überweisen Sie den Betrag von <b>{{ p.total|eur }}</b> bis zum {{ due.strftime('%d.%m.%Y') }}{% if ll.landlord_iban %} auf das Konto {{ ll.landlord_iban }}{% endif %}.
-Verwendungszweck: Nebenkosten {{ b.period_start.strftime('%m/%Y') }} {{ p.unit_id or p.name }}
+Verwendungszweck: {{ bld.bill_label or 'Nebenkosten' }} {{ b.period_start.strftime('%m/%Y') }} {{ p.unit_id or p.name }}
 {% if ll.landlord_name %}<div class="small">{{ ll.landlord_name }}{% if ll.landlord_address %}, {{ ll.landlord_address|replace('\n', ', ') }}{% endif %}{% if ll.landlord_contact %} · {{ ll.landlord_contact }}{% endif %}</div>{% endif %}
 </div>
 

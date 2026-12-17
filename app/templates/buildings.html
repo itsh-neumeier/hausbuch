@@ -9,7 +9,7 @@
     {% if b.photo %}<img class="avatar avatar-lg" width="64" height="64" style="border-radius:50%;object-fit:cover" src="/photo/building/{{ b.id }}.jpg?v={{ b.photo_updated.timestamp()|int if b.photo_updated else 0 }}" alt="">
     {% else %}<span class="avatar avatar-lg avatar-empty">🏠</span>{% endif %}
     <span>
-      <b>{{ b.name or 'Gebäude' }}</b>{% if not b.active %} <span class="badge">inaktiv</span>{% endif %}<br>
+      <b>{{ b.name or 'Gebäude' }}</b>{% if b.kind == 'leistungen' %} <span class="badge">Leistungen{{ ' · monatlich' if b.recurring }}</span>{% endif %}{% if not b.active %} <span class="badge">inaktiv</span>{% endif %}<br>
       <span class="muted">{{ b.code }}{% if b.address %} · {{ b.address|replace('\n', ', ') }}{% endif %}</span><br>
       <span class="muted">{{ counts.get(b.id, 0) }} Partei(en){% if managers.get(b.id) %} · Verwalter: {{ managers[b.id]|join(', ') }}{% endif %}</span>
     </span>

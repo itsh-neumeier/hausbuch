@@ -449,6 +449,8 @@ def test_monthly_run_submits_via_fints(monkeypatch):
 
     monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
     monkeypatch.setattr(banking, "BACKGROUND_POLL", 0.05)
+    send_day = date.today()  # Versand heute → Ausführung am ersten Bankarbeitstag des Folgemonats (Zukunft)
+    nxt = reserves._add_months(send_day.replace(day=1), 1)
     with TestClient(app) as c:
         bid = _prepare(c)
         _connect(c)
@@ -456,12 +458,12 @@ def test_monthly_run_submits_via_fints(monkeypatch):
             b = s.get(Building, bid)
             b.sepa_mail, b.sepa_mail_to = True, "timo@example.test"
             s.add(ReservePlan(building_id=bid, name="Immobilie · Grundsteuer", label="GRUNDSTEUER", annual_amount=600,
-                              interval=1, start="2026-12", funding="sepa", category="immobilie", active=True))
+                              interval=1, start=nxt.strftime("%Y-%m"), funding="sepa", category="immobilie", active=True))
             s.commit()
         BANK.pay_challenges = [FakeTAN(decoupled=True)]
         BANK.polls_pending = 2  # pushTAN erst nach zwei Abfragen freigegeben
         with SessionLocal() as s:
-            msg = reserves.monthly_run(s, s.get(Building, bid), today=date(2026, 11, 25), force=True)
+            msg = reserves.monthly_run(s, s.get(Building, bid), today=send_day, force=True)
         assert "per FinTS eingereicht" in msg
         for _ in range(100):
             with SessionLocal() as s:

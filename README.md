@@ -50,6 +50,19 @@ Restverbrauch (Gesamt − andere Parteien − Strom-Umlagen).
 | Sonstige Umlagen | fester Betrag; Verteilung auch nach Verbrauch je Partei (HA-Entität) oder gleichmäßig |
 
 
+### Leistungsabrechnung ohne Strom (z. B. IPTV, Internet & Telefon)
+
+Ein Standort, an dem nur wiederkehrende Leistungen abgerechnet werden, wird als eigenes Gebäude angelegt
+(Immobilie → Gebäude) mit der **Art „Nur Leistungen ohne Strom“**.
+- **Eigene Bezeichnungen:** Der Titel (z. B. „Rechnung Internet & IPTV“) steht als Überschrift in PDF und Mail. Der
+  Kurzname (z. B. „IPTV & Internet“) erscheint im Abrechnungstitel „IPTV & Internet 12/2026“, im Verwendungszweck und
+  im PDF-Dateinamen. Optional gibt es eigenen Mail-Betreff und Mail-Text je Gebäude (Platzhalter u. a. {titel}, {bezeichnung}).
+- **Positionen:** Fixkosten & Umlagen dieses Gebäudes, z. B. IPTV-Bereitstellung 10 € und Internet & Telefon
+  29,90 €, für die gewählte Partei. Keine Stromrechnung, keine Zählerwerte; Strom-Abschnitte entfallen in Maske und PDF.
+- **Monatlich automatisch:** Am eingestellten Tag wird die Abrechnung für den laufenden Monat (im Voraus) oder den
+  Vormonat angelegt, je Monat einmal. Optional wird sie gleich abgeschlossen und per E-Mail/WhatsApp versendet; es
+  kommt eine Push-Nachricht an die Verwalter.
+
 ### Fixkosten & Umlagen je Gebäude, Vorschau nach Parteien
 
 Jede Fixkosten- und Umlage-Position gehört zu einem Gebäude. Bestehende Positionen werden beim Update dem ersten
