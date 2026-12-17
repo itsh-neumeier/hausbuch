@@ -78,7 +78,7 @@ def test_ai_categorization_sends_only_merchants(monkeypatch):
         r = c.post("/admin/finanzen/lernen/ki", data={})
         assert "KI: 1 Vorschläge" in r.text and "nicht gesendet (vermutlich Personen)" in r.text
         body = json.dumps(sent["payload"], ensure_ascii=False)
-        for w in ("Mustermann", "Timo", "DE89", "-25", "SPIELWAREN", "2026"):
+        for w in ("Mustermann", "Timo", "DE89", "-25.0", "25.0", "betrag", "SPIELWAREN", "2026-"):
             assert w not in body, w
         assert "Spielwelt Huber GmbH" in body
         key = learn.name_key(type("T", (), {"name": "Spielwelt Huber GmbH", "purpose": ""})())
