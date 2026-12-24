@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ acct.name if acct else 'Umsätze' }}{% endblock %}
+{% block content %}
+{% set fin_title = acct.name if acct else 'Umsätze' %}
+{% set fin_sub = (fmt_iban(acct.iban) ~ (' · ' ~ acct.owner if acct.owner else '')) if acct else 'Alle Konten, Umbuchungen zwischen eigenen Konten nur einmal' %}
+{% include "_fin_head.html" %}
+{% set single = acct is not none %}
+
+<nav class="f-pills" aria-label="Konto">
+  <a href="/admin/finanzen/umsaetze?{{ {'q': q, 'tage': tage, 'art': art}|urlencode }}" class="{{ 'on' if not acct }}">Alle Konten</a>
+  {% for a in accs %}<a href="/admin/finanzen/konto/{{ a.iban }}?{{ {'q': q, 'tage': tage, 'art': art}|urlencode }}" class="{{ 'on' if acct and a.iban == acct.iban }}">{{ a.name }}</a>{% endfor %}
+</nav>
+
+{% if acct and acct.balance is defined %}
+<div class="f-total f-acctsum">
+  <div><span class="muted">Kontostand{% if acct.balance_date %} am {{ acct.balance_date[8:10] }}.{{ acct.balance_date[5:7] }}.{% endif %}</span><strong>{{ acct.balance|eur }}</strong></div>
+  {% if acct.pending_count %}<div><span class="muted">verfügbar mit {{ acct.pending_count }} Vormerkungen</span><strong>{{ (acct.balance + (acct.pending or 0))|eur }}</strong></div>{% endif %}
+  <div class="f-actions"><a class="btn sec" href="/admin/finanzen/zahlung?von={{ acct.iban }}#ueberweisung">{{ icon('out', 18) }}Überweisen</a></div>
+</div>
+{% endif %}
+
+<form method="get" action="{{ base }}" class="f-filter">
+  <label class="f-search">{{ icon('search', 18) }}<input type="search" name="q" value="{{ q }}" placeholder="Name, Zweck, IBAN oder Betrag" aria-label="Umsätze durchsuchen"></label>
+  <select name="tage" aria-label="Zeitraum" onchange="this.form.submit()">
+    {% for v, l in [('30', 'Letzte 30 Tage'), ('90', 'Letzte 90 Tage'), ('365', 'Letztes Jahr'), ('0', 'Gesamter Zeitraum')] %}<option value="{{ v }}" {% if tage == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
+    {% if months %}<optgroup label="Monat">{% for v, l in months %}<option value="{{ v }}" {% if tage == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</optgroup>{% endif %}
+  </select>
+  {% if art %}<input type="hidden" name="art" value="{{ art }}">{% endif %}{% if kat %}<input type="hidden" name="kat" value="{{ kat.id }}">{% endif %}
+  <button class="sec">Suchen</button>
+  <span class="f-seg">{% for v, l in [('', 'Alle'), ('ein', 'Eingänge'), ('aus', 'Ausgaben'), ('offen', 'Ohne Kategorie')] %}<a href="{{ link(art=v) }}" class="{{ 'on' if art == v }}">{{ l }}</a>{% endfor %}</span>
+</form>
+{% if kat %}<p class="f-chipline"><a class="f-chip" href="{{ link(kat='') }}" title="Filter entfernen"><i style="background:{{ kat.color }}"></i>{{ kat.name }} ✕</a></p>{% endif %}
+
+<div class="card f-txlist">
+  <div class="f-sumline"><span>{{ sums.n }} Umsätze</span><span>Eingänge <b class="pos">{{ sums.ein|eur }}</b></span><span>Ausgaben <b>{{ sums.aus|eur }}</b></span><span>Differenz <b class="{{ 'neg' if sums.saldo < 0 }}">{{ sums.saldo|eur }}</b></span>
+    <a href="/admin/finanzen/umsaetze.csv?{{ query }}" title="Auswahl als CSV herunterladen">{{ icon('download', 18) }}CSV</a></div>
+  {% if groups %}{% include "_txns.html" %}
+  {% if shown < sums.n %}<p class="f-more-link"><a class="btn sec" href="{{ link(n=more) }}">Weitere Umsätze anzeigen ({{ shown }} von {{ sums.n }})</a></p>{% endif %}
+  {% elif not total %}<p class="muted">Noch keine Umsätze gespeichert. Unter <a href="/admin/bank">Einstellungen → Bankzugang</a> „Umsätze &amp; Salden
+  abrufen“ mit einem Startdatum wählen, um die bisherigen Umsätze zu laden.</p>
+  {% else %}<p class="muted">Keine Umsätze für diese Auswahl. <a href="{{ base }}">Filter zurücksetzen</a></p>{% endif %}
+</div>
+{% endblock %}

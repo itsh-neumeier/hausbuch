@@ -1,77 +1,79 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}Finanzen{% endblock %}
 {% block content %}
-<h1>Finanzen</h1>
-{% include "_fin_nav.html" %}
-{% include "_refresh.html" %}
+{% set fin_title = 'Finanzen' %}
+{% include "_fin_head.html" %}
 
 {% if not has_access %}
-<div class="warn">Noch kein Bankzugang – unter <a href="/admin/bank">Bankzugang</a> verbinden, dann erscheinen hier alle Konten mit Salden
-und Umsätzen. Bis dahin: Kontoauszug unter <a href="/admin/finanzen/budget#import">Budget &amp; Spielraum</a> hochladen.</div>
+<div class="warn">Noch kein Bankzugang. <a href="/admin/bank">Bank verbinden</a>, dann erscheinen hier alle Konten mit Salden und
+Umsätzen – oder einen <a href="/admin/finanzen/einstellungen#import">Kontoauszug als Datei einlesen</a>.</div>
 {% endif %}
 
-<div class="fin-kpis">
-  <div class="kpi-box"><div class="muted">Guthaben</div><div class="v">{{ assets|eur }}</div>
-    {% if pending %}<div class="muted" style="font-size:.85rem">vorgemerkt {{ pending|eur }}</div>{% endif %}</div>
-  {% if loans %}<div class="kpi-box"><div class="muted">Kredite &amp; Darlehen</div><div class="v" style="color:var(--danger)">{{ loans|eur }}</div></div>
-  <div class="kpi-box"><div class="muted">Netto</div><div class="v">{{ net|eur }}</div></div>{% endif %}
-  <div class="kpi-box"><div class="muted">Spielraum bis {{ d.end.strftime('%d.%m.') }}</div>
-    <div class="v" style="color:{{ 'var(--danger)' if d.room is not none and d.room < 0 else 'var(--ok)' }}">{{ d.room|eur if d.room is not none else '–' }}</div>
-    {% if d.per_day is not none and d.per_day > 0 %}<div class="muted" style="font-size:.85rem">{{ d.per_day|eur }} pro Tag</div>{% endif %}</div>
-</div>
-
-{% for key, title in groups %}{% if grouped[key] %}
-<h2>{{ title }}</h2>
-<div class="acct-tiles">
-  {% for a in grouped[key] %}
-  <a class="acct-tile" href="/admin/finanzen/konto/{{ a.iban }}">
-    <div class="nm">{{ a.name }}</div>
-    <div class="sub">{{ fmt_iban(a.iban) }}{% if a.owner %} · {{ a.owner }}{% endif %}</div>
-    <div class="bal" {% if a.balance is defined and a.balance < 0 %}style="color:var(--danger)"{% endif %}>{{ a.balance|eur if a.balance is defined else '–' }}</div>
-    <div class="sub">{% if a.balance_date %}Stand {{ a.balance_date[8:10] }}.{{ a.balance_date[5:7] }}.{% endif %}{% if a.pending_count %} · {{ a.pending_count }} vorgemerkt {{ a.pending|eur }}{% endif %}</div>
-  </a>
-  {% endfor %}
-</div>
-{% endif %}{% endfor %}
-
-<div class="home-grid">
-  <div>
-    <h2>Letzte Umsätze</h2>
-    <div class="card">
-      {% for t in latest %}{% set other = nm.get(t.iban) %}
-      <a class="mini-line" href="/admin/finanzen/konto/{{ t.account_iban }}" style="text-decoration:none;color:inherit">
-        <span class="muted" style="font-size:.85rem">{{ t.booking_date.strftime('%d.%m.') if t.booking_date else '' }}</span>
-        <span class="who"><b>{{ ('🏦 ' ~ other) if other else (t.name or t.purpose[:40]) }}</b>
-          <span class="muted"> · {{ '←' if t.amount > 0 else '→' }} {{ nm.get(t.account_iban, '…' ~ t.account_iban[-4:]) }}</span>
-          {% if t.pending %}<span class="badge" style="background:#fef3c7;color:#92400e">vorgemerkt</span>{% endif %}</span>
-        <b style="color:{{ 'var(--ok)' if t.amount > 0 else 'inherit' }}">{{ t.amount|eur }}</b>
+<div class="f-dash">
+  <section class="f-main">
+    <div class="card f-status">
+      <div class="f-total">
+        <div><span class="muted">Guthaben</span><strong>{{ assets|eur }}</strong></div>
+        {% if loans %}<div><span class="muted">Kredite</span><strong>{{ loans|eur }}</strong></div>
+        <div><span class="muted">Netto</span><strong>{{ net|eur }}</strong></div>{% endif %}
+        <div class="f-actions"><a class="btn" href="/admin/finanzen/zahlung#ueberweisung">{{ icon('out', 18) }}Überweisen</a><a class="btn sec" href="/admin/finanzen/zahlung#uebertrag">{{ icon('swap', 18) }}Umbuchen</a></div>
+      </div>
+      {% for g in grouped %}
+      <h2>{{ g.title }}{% if g['items']|length > 1 and g.sum is not none %}<span>{{ g.sum|eur }}</span>{% endif %}</h2>
+      {% for a in g['items'] %}
+      <a class="f-acct" href="/admin/finanzen/konto/{{ a.iban }}">
+        <span class="tx-ic">{{ icon({'konten': 'bank', 'sparen': 'save', 'kredite': 'house'}[g.key], 18) }}</span>
+        <span class="tx-main"><b>{{ a.name }}</b><span class="tx-sub"><span class="f-long">{{ fmt_iban(a.iban) }}</span><span class="f-short">…{{ fmt_iban(a.iban)[-7:] }}</span>{% if a.owner %}<span class="tx-purpose">{{ a.owner }}</span>{% endif %}</span></span>
+        <span class="f-bal">{% if a.balance is defined %}<b>{{ a.balance|eur }}</b>{% if a.pending_count %}<span class="muted">verfügbar {{ (a.balance + (a.pending or 0))|eur }}</span>{% endif %}{% else %}<span class="muted">kein Saldo</span>{% endif %}</span>
       </a>
-      {% else %}<p class="muted">Noch keine Umsätze – „Jetzt aktualisieren“.</p>{% endfor %}
+      {% endfor %}{% endfor %}
     </div>
-  </div>
-  <div>
-    <h2>Auf einen Blick</h2>
+
+    <div class="card f-latest">
+      <div class="f-cardhead"><h2>Letzte Umsätze</h2><a href="/admin/finanzen/umsaetze">Alle anzeigen</a></div>
+      {% if groups %}{% include "_txns.html" %}{% else %}<p class="muted">Noch keine Umsätze gespeichert.</p>{% endif %}
+    </div>
+  </section>
+
+  <aside class="f-side">
+    <div class="card f-todo">
+      <h2>Zu erledigen</h2>
+      {% for x in todos %}<a href="{{ x.href }}" class="f-item lvl-{{ x.level }}"><span><b>{{ x.title }}</b><span class="muted">{{ x.sub }}</span></span>{{ icon('chevron', 18) }}</a>
+      {% else %}<p class="f-ok">{{ icon('check', 18) }} Alles erledigt</p>{% endfor %}
+    </div>
+
+    <a class="card f-room" href="/admin/finanzen/budget">
+      <span class="muted">Frei bis {{ d.end.strftime('%d.%m.') }} nach Budgets</span>
+      <strong class="{{ 'neg' if d.free is not none and d.free < 0 }}">{{ d.free|eur if d.free is not none else '–' }}</strong>
+      {% if d.room is not none %}<span class="muted">Spielraum {{ d.room|eur }}, davon {{ d.budget_rest|eur }} für Budgets</span>{% endif %}
+    </a>
+
+    {% if budgets %}
     <div class="card">
-      <p style="margin-top:0"><b>💸 Zahlungsverkehr</b><br>
-        {% if exports %}<a href="/admin/finanzen/zahlung#auftraege">{{ exports|length }} offene Aufträge der App</a>{% else %}<span class="muted">keine offenen Aufträge</span>{% endif %}
-        · <a href="/admin/finanzen/zahlung#uebertrag">Überweisen</a></p>
-      {% for r in res %}
-      <p><b>🏦 Rücklagen {{ r.bld.code or r.bld.name }}</b><br>
-        Töpfe {{ r.total|eur }}{% if r.bank is not none %} · Konto {{ r.bank|eur }}{% endif %}<br>
-        {% if r.negative %}<a href="/admin/reserves?building={{ r.bld.id }}" style="color:var(--danger)">{{ r.negative|length }} Töpfe im Minus</a>{% endif %}
-        {% if r.diff and (r.diff > 0.99 or r.diff < -0.99) %} · <span class="muted">Differenz {{ r.diff|eur }}</span>{% endif %}
-        {% if not r.negative and not (r.diff and (r.diff > 0.99 or r.diff < -0.99)) %}<span style="color:var(--ok)">✓ stimmig</span>{% endif %}</p>
+      <div class="f-cardhead"><h2>Budgets</h2><a href="/admin/finanzen/budget">Alle</a></div>
+      {% for b in budgets %}
+      <div class="f-budget"><div><span>{{ b.cat.name }}</span><span class="{{ 'neg' if b.rest < 0 }}">{{ ('noch ' ~ (b.rest|eur)) if b.rest >= 0 else (((-b.rest)|eur) ~ ' drüber') }}</span></div>
+        <div class="f-bar{{ ' over' if b.pct >= 100 else (' warnlvl' if b.pct >= 80) }}"><i style="width:{{ b.pct }}%"></i></div></div>
       {% endfor %}
-      <p><b>📊 Budgets</b>
-        {% for b in d.budgets if b.cat.budget %}{% if loop.index <= 5 %}
-        <span style="display:block;margin-top:6px;font-size:.9rem">{{ b.cat.name }} <span class="muted">{{ b.used|eur }} / {{ b.cat.budget|eur }}</span>
-          <span class="bar"><i class="{{ 'over' if b.used > b.cat.budget }}" style="width:{{ b.pct }}%"></i></span></span>
-        {% endif %}{% else %}<br><span class="muted">noch keine Limits – <a href="/admin/finanzen/budget#budgets">setzen</a></span>{% endfor %}</p>
-      <p style="margin-bottom:0"><b>🔎 Kassenprüfung</b><br>
-        {% if audit %}<a href="/admin/pruefung/{{ audit.id }}">{{ {'in_ordnung': '✅ In Ordnung', 'hinweise': 'ℹ️ Hinweise', 'kritisch': '⚠️ Kritisch'}.get(audit.verdict, audit.verdict) }}</a>
-        <span class="muted">vom {{ audit.created_at.strftime('%d.%m.%Y') }} · {{ audit.findings|length - (audit.done or [])|length }} offen</span>
-        {% else %}<a href="/admin/pruefung">jetzt prüfen</a>{% endif %}</p>
     </div>
-  </div>
+    {% endif %}
+
+    {% for r in res %}
+    <div class="card">
+      <div class="f-cardhead"><h2>Rücklagen{% if res|length > 1 %} {{ r.bld.code or r.bld.name }}{% endif %}</h2><a href="/admin/reserves?building={{ r.bld.id }}">Öffnen</a></div>
+      <div class="f-kv"><span>Kontostand</span><b>{{ r.bank|eur if r.bank is not none else '–' }}</b></div>
+      <div class="f-kv"><span>in Töpfen verplant</span><b>{{ r.total|eur }}</b></div>
+      {% if r.diff is not none and r.diff|abs >= 1 %}<div class="f-kv"><span>nicht zugeordnet</span><b>{{ r.diff|eur }}</b></div>{% endif %}
+    </div>
+    {% endfor %}
+
+    {% if d.expected %}
+    <div class="card">
+      <div class="f-cardhead"><h2>Demnächst</h2><a href="/admin/finanzen/budget#erwartet">Alle</a></div>
+      {% for e in d.expected[:5] %}<div class="f-kv"><span><span class="muted">{{ e.due.strftime('%d.%m.') }}</span> {{ e.name[:32] }}</span><b class="{{ 'pos' if e.amount > 0 }}">{{ '+' if e.amount > 0 }}{{ e.amount|eur }}</b></div>{% endfor %}
+    </div>
+    {% endif %}
+  </aside>
 </div>
 {% endblock %}

@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
-from . import auth, branding, mailer, notify, scope
+from . import auth, branding, hosts, mailer, notify, scope
 from .config import config
 from .db import Billing, Building, Message, Party, PushSubscription, User, get_session, get_settings, save_settings
 from .render import invoice_html, invoice_pdf, party_result, pdf_name, period_text, templates
@@ -45,8 +45,8 @@ def _safe_next(url: str) -> str:
     return url if url.startswith("/") and not url.startswith("//") else "/"
 
 
-def _base_url(request: Request) -> str:
-    return config.app_base_url or str(request.base_url).rstrip("/")
+def _base_url(request: Request, admin: bool = False) -> str:
+    return (hosts.admin_base() if admin else config.app_base_url) or str(request.base_url).rstrip("/")
 
 
 def _set_cookie(resp: Response, request: Request, value: str, days: float) -> None:
@@ -76,6 +76,12 @@ async def login(request: Request, s: Session = Depends(get_session)):
         return _redirect(f"/login?next={quote(nxt)}", "Benutzername oder Passwort falsch.")
     for k in keys:
         auth.login_throttle.clear(k)
+    area, is_admin = request.state.area, u.role in auth.ADMIN_ROLES
+    if area and is_admin != (area == "admin"):  # falsche Domain: dort anmelden, hier keine Sitzung anlegen
+        if is_admin:
+            to = nxt if nxt.startswith("/admin") else "/admin"
+            return _redirect(f"{hosts.admin_base()}/login?next={quote(to)}", "Verwalter melden sich hier an.")
+        return _redirect(f"{hosts.tenant_base()}/login", "Mieter melden sich hier an.")
     if u.totp_enabled:  # zweiter Schritt: Code aus der Authenticator-App
         resp = RedirectResponse(f"/login/2fa?next={quote(nxt)}", status_code=303)
         resp.set_cookie(auth.PENDING_COOKIE, auth.make_pending(s, u, bool(form.get("remember"))),
@@ -180,7 +186,7 @@ RESET_SENT = ("Falls ein Konto mit dieser Angabe und E-Mail-Adresse existiert, w
 def send_reset_mail(request: Request, s: Session, u: User, invite: bool = False) -> None:
     hours = 24 * 7 if invite else 1
     token = auth.create_reset(s, u, hours=hours)
-    link = f"{_base_url(request)}/password/reset?token={token}"
+    link = f"{_base_url(request, u.role in auth.ADMIN_ROLES)}/password/reset?token={token}"
     st = get_settings(s)
     sender = st["landlord_name"] or "Ihre Hausverwaltung"
     hello = f"Hallo {u.name or u.username},"

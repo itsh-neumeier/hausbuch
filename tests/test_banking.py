@@ -260,7 +260,7 @@ def test_submit_export_with_tan_vop_and_confirm():
             s.commit()
             eid = ex.id
         page = c.get("/admin/finanzen/zahlung").text
-        assert "Offene Aufträge" in page and f"/admin/bank/export/{eid}" in page
+        assert "Vorbereitete Aufträge" in page and f"/admin/bank/export/{eid}" in page
 
         # ohne ausdrückliche Bestätigung passiert nichts
         n0 = len(BANK.sent)
@@ -489,7 +489,7 @@ def test_account_names_and_account_view():
         assert "Kontonamen gespeichert" in r.text and 'value="Girokonto Familie"' in r.text
         c.post("/admin/bank/refresh", data={})
         page = c.get(f"/admin/finanzen/konto/{SPAR}").text
-        assert "Aktivsparen Rücklagen" in page and "🏦 Girokonto Familie" in page  # Gegenseite = eigenes Konto mit Namen
+        assert "Aktivsparen Rücklagen" in page and "<b>Girokonto Familie</b>" in page  # Gegenseite = eigenes Konto mit Namen
         assert "DE89 3704 0044 0532 0130 00" in page and "SPAREN NOVEMBER" in page and "Sparkasse" in page
         fin = c.get("/admin/finanzen").text
         assert "Girokonto Familie" in fin and f"/admin/finanzen/konto/{SPAR}" in fin

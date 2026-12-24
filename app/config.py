@@ -32,6 +32,8 @@ class Config:
     imap_since_days: int = int(os.getenv("IMAP_SINCE_DAYS", "40") or 40)
     # Basis-URL für Links in Hinweis-Mails, z. B. https://abrechnung.example.de
     app_base_url: str = os.getenv("APP_BASE_URL", "").strip().rstrip("/")
+    # Eigene Domain für die Verwaltung; APP_BASE_URL gehört dann nur noch den Mietern (siehe hosts.py)
+    admin_base_url: str = os.getenv("ADMIN_BASE_URL", "").strip().rstrip("/")
     data_dir: str = os.getenv("DATA_DIR", "")
     # Victron-Logger im Hintergrund (Einstellungen im Webinterface); 0 = nie starten
     victron_logger: bool = os.getenv("VICTRON_LOGGER", "1") != "0"

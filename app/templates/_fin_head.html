@@ -1,0 +1,42 @@
+{# Kopf aller Finanzseiten: Titel, Stand/Aktualisieren, Reiter (Desktop) bzw. feste Leiste unten (Handy).
+   Erwartet: fin_title, optional fin_sub (HTML-frei) und here (Rücksprung nach dem Aktualisieren). #}
+{% from "_icons.html" import icon %}
+{% set fp = request.url.path %}
+{% set me_ = request.state.user %}
+{% set fin_super = not request.state.auth_enabled or (me_ and me_.is_super) %}
+{% set fin_set = fp.startswith(('/admin/bank', '/admin/finanzen/lernen', '/admin/finanzen/einstellungen')) %}
+{% set tabs = [('/admin/finanzen', 'Übersicht', 'home', fp == '/admin/finanzen'),
+  ('/admin/finanzen/umsaetze', 'Umsätze', 'list', fp.startswith(('/admin/finanzen/umsaetze', '/admin/finanzen/konto'))),
+  ('/admin/finanzen/zahlung', 'Zahlungen', 'send', fp.startswith(('/admin/finanzen/zahlung', '/admin/finanzen/freigabe'))),
+  ('/admin/reserves', 'Rücklagen', 'pot', fp.startswith('/admin/reserves')),
+  ('/admin/finanzen/budget', 'Budget', 'chart', fp.startswith('/admin/finanzen/budget')),
+  ('/admin/pruefung', 'Prüfung', 'shield', fp.startswith('/admin/pruefung')),
+  ('/admin/bank', 'Einstellungen', 'gear', fin_set)] %}
+<div class="f-head">
+  <div class="f-title"><h1>{{ fin_title }}</h1>{% if fin_sub %}<div class="muted">{{ fin_sub }}</div>{% endif %}</div>
+  {% if fin_super and bank_refresh %}
+  <form method="post" action="/admin/bank/refresh" class="f-refresh">
+    <input type="hidden" name="back" value="{{ refresh_back or here or fp }}">
+    <span class="muted">{% if bank_refresh.last %}Stand {{ bank_refresh.last.strftime('%d.%m., %H:%M') }}{% else %}noch nicht abgerufen{% endif %}</span>
+    {% if not bank_refresh.pin %}<input type="password" name="pin" placeholder="Bank-PIN" autocomplete="off" required>{% endif %}
+    <button class="sec" title="Jetzt aktualisieren{% if bank_refresh.auto %} – sonst automatisch um {{ bank_refresh.auto }} Uhr{% endif %}">{{ icon('refresh', 18) }}<span>Aktualisieren</span></button>
+  </form>
+  {% endif %}
+</div>
+{% if fin_super %}
+<nav class="f-tabs" aria-label="Finanzen">
+  {% for href, label, ic, on in tabs %}<a href="{{ href }}" class="{{ 'on' if on }}{{ ' end' if ic == 'gear' }}"{% if on %} aria-current="page"{% endif %}>{{ icon(ic, 18) }}{{ label }}</a>{% endfor %}
+</nav>
+<nav class="f-bottom" aria-label="Finanzen">
+  {% for href, label, ic, on in tabs[:4] %}<a href="{{ href }}" class="{{ 'on' if on }}"{% if on %} aria-current="page"{% endif %}>{{ icon(ic, 22) }}<span>{{ label }}</span></a>{% endfor %}
+  <details class="f-more"><summary class="{{ 'on' if tabs[4:]|selectattr(3)|list }}">{{ icon('more', 22) }}<span>Mehr</span></summary>
+    <div>{% for href, label, ic, on in tabs[4:] %}<a href="{{ href }}" class="{{ 'on' if on }}">{{ icon(ic, 20) }}{{ label }}</a>{% endfor %}</div></details>
+</nav>
+{% if fin_set %}
+<nav class="f-sub" aria-label="Einstellungen">
+  <a href="/admin/bank" class="{{ 'on' if fp.startswith('/admin/bank') }}">Bankzugang &amp; Konten</a>
+  <a href="/admin/finanzen/lernen" class="{{ 'on' if fp.startswith('/admin/finanzen/lernen') }}">Kategorien</a>
+  <a href="/admin/finanzen/einstellungen" class="{{ 'on' if fp.startswith('/admin/finanzen/einstellungen') }}">Planung &amp; Kontoauszug</a>
+</nav>
+{% endif %}
+{% endif %}

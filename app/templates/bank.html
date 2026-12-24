@@ -1,47 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Bankzugang (FinTS){% endblock %}
 {% block content %}
-<h1>Bankzugang (FinTS)</h1>
-{% include "_fin_nav.html" %}
-{% include "_refresh.html" %}
-<p class="muted">Direkte Verbindung zur Bank per FinTS (PIN/TAN): Umsätze und Kontostände abrufen (statt CAMT-Datei hochladen),
-SEPA-Aufträge der App einreichen und Überträge zwischen den eigenen Konten – jeder Auftrag wird mit TAN freigegeben
-(S-pushTAN: in der App bestätigen).</p>
+{% set fin_title = 'Einstellungen' %}
+{% include "_fin_head.html" %}
 
-{# ---------------------------------------------------------------- laufender Vorgang (TAN / Empfängerprüfung) #}
-{% for a in accesses %}{% set j = jobs.get(a.id) %}{% if j and j.waiting %}{% set info = j.challenge_info() %}
-<div class="card challenge" id="vorgang" data-poll="{{ '/admin/bank/job/%d/poll'|format(a.id) if info.type == 'decoupled' else '' }}" data-back="{{ j.params.get('back') or '/admin/bank' }}">
-  <h2 style="margin-top:0">🔐 {{ j.title }} – {{ a.name }}</h2>
-  {% if info.type == 'vop' %}
-    <p><b>Empfängerprüfung:</b> {{ info.text }}{% if info.close_name %} – bei der Bank hinterlegt: <b>{{ info.close_name }}</b>{% endif %}{% if info.reason %} ({{ info.reason }}){% endif %}</p>
-    <p class="muted">Bei Abweichung kann das Geld beim falschen Empfänger landen; die Bank haftet dann nicht. Nur bestätigen, wenn der Empfänger sicher stimmt (bei eigenen Konten meist unkritisch).</p>
-    <form method="post" action="/admin/bank/job/{{ a.id }}">
-      <button name="vop_ok" value="1">Trotzdem ausführen</button>
-      <button class="sec" name="cancel" value="1">Abbrechen</button>
-    </form>
-  {% elif info.type == 'decoupled' %}
-    {% if info.vop %}<p><b>Empfängerprüfung:</b> {{ info.vop }}</p>{% endif %}
-    <p>{{ info.html|safe if info.html else info.text }}</p>
-    <p><span class="spinner"></span> <b>Bitte in der S-pushTAN-App (bzw. Banking-App) freigeben</b> – diese Seite prüft automatisch.</p>
-    <form method="post" action="/admin/bank/job/{{ a.id }}">
-      <button>Freigegeben – weiter</button>
-      <button class="sec" name="cancel" value="1">Abbrechen</button>
-    </form>
-  {% else %}
-    {% if info.vop %}<p><b>Empfängerprüfung:</b> {{ info.vop }}</p>{% endif %}
-    <p>{{ info.html|safe if info.html else info.text }}</p>
-    {% if info.image %}<p><img src="{{ info.image }}" alt="TAN-Grafik"></p>{% endif %}
-    {% if info.hhduc %}<p class="muted">chipTAN-Code: <code>{{ info.hhduc }}</code></p>{% endif %}
-    <form method="post" action="/admin/bank/job/{{ a.id }}">
-      <label>TAN</label>
-      <input type="text" name="tan" inputmode="numeric" autocomplete="one-time-code" required autofocus style="max-width:14rem;font-size:1.3rem;letter-spacing:.15em">
-      <button>Senden</button>
-      <button class="sec" name="cancel" value="1" formnovalidate>Abbrechen</button>
-    </form>
-  {% endif %}
-  <p class="muted" style="margin-bottom:0">Der Vorgang verfällt nach 10 Minuten.</p>
-</div>
-{% endif %}{% endfor %}
+{% include "_challenge.html" %}
 
 {# ---------------------------------------------------------------- Produkt-ID #}
 {% if not product %}
@@ -96,11 +59,8 @@ Die Registrierungsnummer der Deutschen Kreditwirtschaft unten unter <a href="#ei
   {% with acc = none %}{% include "_bank_form.html" %}{% endwith %}
 </details>
 
-{# ---------------------------------------------------------------- Aufträge der App #}
-<p class="muted">Überweisungen, Überträge und offene Aufträge der App: <a href="/admin/finanzen/zahlung">💸 Zahlungsverkehr</a>.</p>
-
 {# ---------------------------------------------------------------- Einstellungen #}
-<h2 id="einstellungen">Einstellungen</h2>
+<h2 id="einstellungen">FinTS-Registrierung &amp; Schlüssel</h2>
 <form method="post" action="/admin/bank/settings" class="card">
   <label>FinTS-Produktregistrierung (Deutsche Kreditwirtschaft)</label>
   {% if product_env %}<p>Über die Umgebungsvariable <code>FINTS_PRODUCT_ID</code> gesetzt ✓</p>
@@ -110,15 +70,4 @@ Die Registrierungsnummer der Deutschen Kreditwirtschaft unten unter <a href="#ei
   <p class="muted" style="margin-bottom:0">Gespeicherte PINs und der Bankzustand sind verschlüsselt –
   {% if key_env %}Schlüssel aus <code>APP_ENCRYPTION_KEY</code> ✓{% else %}Schlüsseldatei <code>.secret.key</code> neben der Datenbank (empfohlen: <code>APP_ENCRYPTION_KEY</code> als Umgebungsvariable setzen, dann liegt der Schlüssel nicht im Daten-Volume).{% endif %}</p>
 </form>
-<script>
-(() => { const box = document.querySelector('[data-poll]'); if (!box || !box.dataset.poll) return;
-  let n = 0; const tick = async () => {
-    n++; if (n > 100) return;
-    try { const r = await fetch(box.dataset.poll, {cache: 'no-store'}); const d = await r.json();
-      if (d.state === 'waiting') { setTimeout(tick, 3000); return; }
-      const back = box.dataset.back || '/admin/bank', [path, hash] = back.split('#');
-      location.href = path + (path.includes('?') ? '&' : '?') + 'msg=' + encodeURIComponent(d.message || 'Erledigt') + (hash ? '#' + hash : '');
-    } catch (e) { setTimeout(tick, 5000); } };
-  setTimeout(tick, 3000); })();
-</script>
 {% endblock %}

@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
-from . import accounts, api, audit, auth, banking, konten, learn, finance, reserves, branding, scope, invoice_import, mailbox, mailer, notify, service, victron, vrm, wa_cloud, whatsapp
+from . import accounts, api, audit, auth, banking, hosts, konten, learn, finance, reserves, branding, scope, invoice_import, mailbox, mailer, notify, service, victron, vrm, wa_cloud, whatsapp
 from .config import config
 from .db import (Allocation, Billing, Building, FixedCost, IgnoredInvoice, Party, User, SessionLocal, get_session, get_settings,
                  init_db, save_settings)
@@ -52,6 +52,7 @@ async def reminder_loop() -> None:
 async def lifespan(_app):
     init_db()
     with SessionLocal() as s:
+        konten.backfill(s)
         if name := auth.bootstrap(s):
             print(f"Login aktiv: Verwalter „{name}“ aus APP_USER/APP_PASSWORD angelegt.")
         if (who := os.getenv("APP_2FA_RESET", "").strip()) and (u := auth.find_user(s, who)) is not None:
@@ -123,6 +124,14 @@ async def authenticate(request: Request, call_next):
         if path == old or path.startswith(old + "/"):
             target = "/admin" + path + (f"?{request.url.query}" if request.url.query else "")
             return RedirectResponse(target, status_code=308)
+    area = request.state.area = hosts.area(request)
+    if area == "tenant" and (_is_admin_path(path) or path == "/setup"):  # Verwaltung hat eine eigene Domain
+        if request.method in ("GET", "HEAD") and not path.startswith("/api/"):
+            return RedirectResponse(hosts.admin_base() + path + (f"?{request.url.query}" if request.url.query else ""),
+                                    status_code=302)
+        return Response(f"Verwaltung nur unter {hosts.admin_base()}", status_code=403)
+    if area == "admin" and path == "/" and not {"party", "vorschau"} & set(request.query_params):
+        return RedirectResponse("/admin", status_code=302)
     with SessionLocal() as s:
         enabled = auth.has_users(s)
         u = None
@@ -131,13 +140,15 @@ async def authenticate(request: Request, call_next):
                 u = auth.user_from_cookie(s, cookie)
             if u is None and request.headers.get("authorization", "").startswith("Basic "):
                 u = auth.user_from_basic(s, request.headers["authorization"])
+        if u is not None and area and (u.role in auth.ADMIN_ROLES) != (area == "admin"):
+            u = None  # Sitzung des anderen Bereichs zählt auf dieser Domain nicht
         request.state.user = auth.snapshot(u) if u else None
         request.state.auth_enabled = enabled
         scope.current_user.set(request.state.user)
         scope.auth_enabled.set(enabled)
         request.state.brand = branding.resolve(
             s, request.state.user, get_settings(s), path, request.query_params.get("next", ""),
-            request.cookies.get(branding.ROLE_COOKIE, ""))
+            request.cookies.get(branding.ROLE_COOKIE, ""), area)
     if not enabled or path.startswith(PUBLIC):
         return await call_next(request)
     user = request.state.user
@@ -181,11 +192,12 @@ def favicon():
 
 
 @app.get("/manifest.webmanifest")
-def manifest(app: str = "admin", name: str = "", s: Session = Depends(get_session)):
+def manifest(request: Request, app: str = "admin", name: str = "", s: Session = Depends(get_session)):
     """Manifest je Rolle: Verwalter-App (ImmoVerwaltung, Start „/“) bzw. Mieter-App (Mein Zuhause,
     Start „/“). Getrennte ``id`` → beide lassen sich unabhängig installieren."""
     data = json.loads((BASE / "static" / "manifest.webmanifest").read_text())
     st = get_settings(s)
+    app = request.state.area or app  # eigene Domain: immer die App dieses Bereichs
     if app == "tenant":
         title = branding.clean(name) or branding.tenant_default(st)
         data["theme_color"] = branding.tenant_color(st)
@@ -219,7 +231,8 @@ def offline(request: Request):
 @app.get("/app", response_class=HTMLResponse)
 def app_info(request: Request):
     return templates.TemplateResponse(request, "app.html", {"https": request.url.scheme == "https",
-                                                            "base": config.app_base_url})
+                                                            "base": hosts.admin_base() if request.state.area == "admin"
+                                                            else config.app_base_url})
 
 
 @app.get("/apple-touch-icon.png")

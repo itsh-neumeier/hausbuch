@@ -318,10 +318,12 @@ def learn_page(request: Request, show: str = "", s: Session = Depends(get_sessio
         ai = json.loads(st.get("fin_ai_suggestions") or "[]")
     except ValueError:
         ai = []
+    from .finance import KINDS
+
     preview = candidates(s, matcher) if show == "vorschau" else None
     mem = s.query(FinMemory).order_by(FinMemory.created_at.desc()).all()
     return _page(request, "learn.html", groups=sorted(groups.values(), key=lambda g: (-g["p"], -g["n"])), ai=ai,
-                 cats=matcher.cats, by_id=matcher.by_id, memory=mem, trained=m.n, ncat=len(m.prior), preview=preview,
+                 cats=matcher.cats, by_id=matcher.by_id, kinds=KINDS, memory=mem, trained=m.n, ncat=len(m.prior), preview=preview,
                  threshold=THRESHOLD, sanitize=sanitize)
 
 

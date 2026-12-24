@@ -217,6 +217,24 @@ Basic-Auth erreichbar, aber durch Token, Signatur bzw. signierte Links geschütz
   Notfall (eigenes Handy weg, keine Codes): `APP_2FA_RESET=<benutzername>` setzen, Container neu starten, danach die
   Variable wieder leeren.
 
+### Eigene Domain für die Verwaltung
+
+Mieter und Verwalter können getrennte Adressen bekommen. Beide zeigen auf denselben Container (Port 8000):
+
+```
+APP_BASE_URL=https://zuhause.example.de        # Mieter
+ADMIN_BASE_URL=https://verwaltung.example.de   # Verwaltung
+```
+
+- DNS-Eintrag und Reverse-Proxy (mit TLS-Zertifikat) für die zweite Domain anlegen. Der Proxy muss den `Host`-Header
+  durchreichen (nginx: `proxy_set_header Host $host;`).
+- Auf der Mieter-Domain ist der Verwalterbereich gesperrt: `/admin…` leitet zur Verwaltungs-Domain weiter, eine
+  Verwalter-Anmeldung gilt dort nicht. Umgekehrt melden sich Mieter nur auf ihrer Domain an.
+- Links in Mails führen jeweils auf die passende Domain. Webhooks (`/api/v1`, `/api/n8n`, `/api/whatsapp`) laufen auf beiden.
+- Aufrufe über IP-Adresse oder andere Hostnamen bleiben ohne Trennung (Notzugang im eigenen Netz).
+- Verwalter melden sich nach der Umstellung einmal neu an, installieren die App neu und aktivieren dort Push.
+- Ohne `ADMIN_BASE_URL` bleibt alles auf einer Adresse.
+
 ### Darstellung
 
 - **Hell / Dunkel:** im Menü „🌓 Automatisch → ☀️ Hell → 🌙 Dunkel“ umschalten; gilt für das jeweilige Gerät (Cookie),
@@ -281,9 +299,9 @@ auf SEPA-Dateien um. Danach entstehen jeden Monat zwei Sammelaufträge:
 1. **Rücklagen (Zuführungen)**, vom Hauptkonto aufs Rücklagenkonto.
    Beispiel: `RUECKLAGE GRUNDSTEUER 12/2026 GID: 134 49,33 EUR`.
 2. **Gutschriften**, vom Rücklagenkonto aufs Hauptkonto, für Rechnungen, die vom Hauptkonto bezahlt wurden.
-   Beispiel: `GUTSCHRIFT RUECKLAGE GRUNDSTEUER GID: 134 RECHNUNG MARKT HIRSCHAID 16.11.2026 147,99 EUR`.
+   Beispiel: `GUTSCHRIFT RUECKLAGE GRUNDSTEUER GID: 134 RECHNUNG GEMEINDE MUSTERSTADT 16.11.2026 147,99 EUR`.
    Je Topf (bzw. Fixkosten-/Umlage-Position) legt „Rechnung kommt von“ fest, welche Abbuchungen des Hauptkontos dazu
-   gehören. Komma bedeutet „oder“, `&` bedeutet „und“, z. B. `MARKT HIRSCHAID & zweck:GRUNDSTEUER`.
+   gehören. Komma bedeutet „oder“, `&` bedeutet „und“, z. B. `GEMEINDE MUSTERSTADT & zweck:GRUNDSTEUER`.
    - Frühere Auszahlungen aus dem Topf (±21 Tage) werden angerechnet. Rechnungen gelten dann als
      „vermutlich erstattet“ bzw. „teilweise erstattet“.
    - Einzelne Rechnungen lassen sich als „erstattet“ oder „nicht erstatten“ markieren.
@@ -317,10 +335,17 @@ Unter Rücklagen → 💳 Selbstkredit kurzfristig Geld aus den freien Rücklage
 
 ### Finanzen (Online-Banking, nur Super-Admin)
 
-Finanzen ist wie ein eigenes Online-Banking aufgebaut, mit Reitern Übersicht, Umsätze, Zahlungsverkehr, Budget & Spielraum, Rücklagen,
-Kategorien, Kassenprüfung und Bankzugang. Die Übersicht zeigt Guthaben, Kredite, Netto, Spielraum, alle Konten als Kacheln
-(Girokonten, Spar-/Tagesgeld, Kredite), die letzten Umsätze aller Konten und den Stand von Aufträgen, Rücklagen, Budgets
-und Kassenprüfung.
+Aufbau wie im Online-Banking, am Desktop mit Reitern, am Handy mit fester Leiste unten:
+
+- **Übersicht:** Guthaben, Kredite, alle Konten nach Art, „Zu erledigen“ (offene TAN-Freigaben, Aufträge, Gutschriften,
+  Kontoabgleich, Umsätze ohne Kategorie …), Budgets, Rücklagen, nächste Zahlungen und letzte Umsätze.
+- **Umsätze:** alle Konten zusammen oder einzeln, nach Tagen gruppiert. Suche nach Name, Zweck, IBAN oder Betrag, Filter nach
+  Zeitraum/Monat, Eingang/Ausgang und Kategorie, Export als CSV. Ein Klick auf den Umsatz zeigt Von/An mit IBAN und
+  ändert die Kategorie. Eigene Umbuchungen erscheinen in „Alle Konten“ nur einmal.
+- **Zahlungen:** Überweisung (mit bisherigen Empfängern), Umbuchung zwischen eigenen Konten, vorbereitete Aufträge der App.
+- **Rücklagen:** Töpfe, Zuführen, Gutschriften, Abgleich, Buchungen, Selbstkredit, Konten & Monatslauf.
+- **Budget** und **Prüfung** (Kassenprüfung).
+- **Einstellungen:** Bankzugang & Konten, Kategorien, Planung & Kontoauszug.
 
 #### Budget und Spielraum
 
@@ -394,7 +419,7 @@ Unter Finanzen → Kassenprüfung (KI) prüft die App Rücklagen, Kontoabgleich,
 - **Vorschau „Was geht raus?“** zeigt die genaue Anfrage. Berichte werden gespeichert, Befunde lassen sich abhaken.
   Optional prüft die App einmal im Monat automatisch, mit Push-Nachricht.
 
-### Lernende Kategorisierung (Finanzen → Lernspeicher)
+### Lernende Kategorisierung (Finanzen → Einstellungen → Kategorien)
 
 - **Lernmodell:** lernt aus allen kategorisierten Umsätzen (Empfänger, Wörter im Verwendungszweck, IBAN, Richtung,
   Betragsgröße) und zeigt bei offenen Umsätzen einen Vorschlag mit Wahrscheinlichkeit (💡). Sichere Vorschläge

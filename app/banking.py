@@ -1010,7 +1010,7 @@ def _safe_back(url: str) -> str:
 
 def _job_redirect(acc: BankAccess, job: Job, prefix: str = ""):
     if job.waiting:
-        return _redirect(f"/admin/bank?job={acc.id}#vorgang", (prefix + " · " if prefix else "") + "Freigabe nötig")
+        return _redirect("/admin/finanzen/freigabe", (prefix + " · " if prefix else "") + "Freigabe nötig")
     text = job.message or ("Erledigt" if job.ok else "Fehlgeschlagen")
     return _redirect(_safe_back(job.params.get("back", "")) or _back(acc), (prefix + " · " if prefix else "") + text)
 
@@ -1038,7 +1038,7 @@ def bank_page(request: Request, job: int = 0, s: Session = Depends(get_session))
     jobs = {a.id: JOBS.get(a.id) for a in accesses}
     st = get_settings(s)
     own = [(a, x) for a in accesses for x in (a.accounts or [])]
-    return _page(request, "bank.html", bank_refresh=refresh_info(s), accesses=accesses, jobs=jobs, open_job=job, st=st,
+    return _page(request, "bank.html", bank_refresh=refresh_info(s), accesses=accesses, running=[(a, jobs[a.id]) for a in accesses], open_job=job, st=st,
                  product_env=bool(os.getenv("FINTS_PRODUCT_ID", "").strip()), product=product_id(s),
                  roles=roles(s), exports=open_exports(s), own=own, ops_names=OPS, fmt_iban=sepa.format_iban,
                  de=_de, today=date.today(), key_env=bool(os.getenv("APP_ENCRYPTION_KEY", "").strip()))
@@ -1245,12 +1245,14 @@ async def job_answer(request: Request, aid: int, s: Session = Depends(get_sessio
     form = await request.form()
     acc = _acc(s, aid)
     if form.get("cancel"):
+        running = JOBS.get(aid)
+        back = (_safe_back(running.params.get("back", "")) if running else "") or _back(acc)
         cancel(aid)
         with SessionLocal() as s2:
             a2 = s2.get(BankAccess, aid)
             _log(a2, "Vorgang abgebrochen", error=True)
             s2.commit()
-        return _redirect(_back(acc), "Vorgang abgebrochen.")
+        return _redirect(back, "Vorgang abgebrochen.")
     try:
         job = answer(aid, tan=str(form.get("tan", "")), vop_ok=bool(form.get("vop_ok")))
     except BankError as e:

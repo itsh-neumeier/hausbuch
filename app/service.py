@@ -12,7 +12,7 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from . import billing as calc
-from . import invoice_import, mailer, notify, render, victron, vrm, wa_cloud, whatsapp
+from . import hosts, invoice_import, mailer, notify, render, victron, vrm, wa_cloud, whatsapp
 from .config import config
 from .db import Allocation, Billing, FixedCost, IgnoredInvoice, Party, get_settings
 from .ha import HAClient, HAError
@@ -761,7 +761,8 @@ async def import_invoice(s: Session, pdf: bytes, filename: str, message_id: str 
     s.commit()
     text_msg = " · ".join(msgs)
     if st["notify_email"] and mailer.configured():
-        link = f"{config.app_base_url}/admin/billings/{b.id}" if config.app_base_url else f"/admin/billings/{b.id}"
+        base = hosts.admin_base()
+        link = f"{base}/admin/billings/{b.id}" if base else f"/admin/billings/{b.id}"
         body = (f"Neue Stromrechnung über {source} eingegangen.\n\n{text_msg}\n\n"
                 + ("Hinweise:\n- " + "\n- ".join(warnings) + "\n\n" if warnings else "")
                 + f"Abrechnung: {link}\n")
@@ -773,7 +774,7 @@ async def import_invoice(s: Session, pdf: bytes, filename: str, message_id: str 
             title="Neue Stromrechnung eingegangen", preheader=text_msg,
             paragraphs=[f"Über {source} ist eine neue Rechnung eingegangen und wurde importiert."],
             facts=facts, notes=warnings, notes_title=f"{len(warnings)} Hinweis(e) – bitte prüfen",
-            button_url=link if config.app_base_url else "", button_label="Abrechnung öffnen",
+            button_url=link if base else "", button_label="Abrechnung öffnen",
             footer="Automatische Nachricht von ImmoVerwaltung.")
         try:
             mailer.send_mail(_split_addr(st["notify_email"]), f"Stromrechnung importiert: {b.title}", body, [],

@@ -426,6 +426,24 @@ def plan_stats(s: Session, building: Building, bal: list[dict]) -> list[dict]:
     return rows
 
 
+def pot_groups(bal: list[dict], plan_rows: list[dict]) -> list[dict]:
+    """Töpfe für die Übersicht nach Bereich („Immobilie · Grundsteuer“ → Immobilie) mit Zwischensummen."""
+    by_ref = {f"rp:{r['plan'].id}": r for r in plan_rows}
+    rows = [dict(r, plan=by_ref.pop(r["ref"], None)) for r in bal]
+    rows += [{"ref": ref, "name": r["plan"].name, "total": r["stand"], "planned_in": 0, "planned_out": 0, "plan": r}
+             for ref, r in by_ref.items()]
+    groups: dict[str, list] = {}
+    for r in rows:
+        area, sep, name = r["name"].partition(" · ")
+        if not sep:
+            area, name = ("Aus Abrechnungen" if r["plan"] is None else "Weitere"), r["name"]
+        groups.setdefault(area, []).append({**r, "name": name})
+    out = [{"title": k, "rows": sorted(v, key=lambda r: r["name"].lower()), "sum": round(sum(r["total"] for r in v), 2),
+            "rate": round(sum(r["plan"]["soll"] for r in v if r["plan"] and r["plan"]["plan"].active), 2)}
+           for k, v in groups.items()]
+    return sorted(out, key=lambda g: (g["title"] in ("Aus Abrechnungen", "Selbstkredit"), g["title"]))
+
+
 def default_exec_date(items: list[Item]) -> date:
     """Ausführung frühestens am nächsten Bankarbeitstag, sonst zur spätesten Fälligkeit der Mieterzahlungen."""
     earliest = sepa.next_business_day()
@@ -528,13 +546,14 @@ def reserves_page(request: Request, building: int = 0, dl: int = 0, plan: int = 
              .order_by(SelfLoan.id.desc())]
     loan_info = loan_check(s, bld, 0.01, 1)
     cycle = cycle_status(s, bld)
+    stats = plan_stats(s, bld, bal)
     dl_export = s.get(SepaExport, dl) if dl else None
     if dl_export is not None and dl_export.building_id != bld.id:
         dl_export = None
     return _page(request, "reserves.html", loans=loans, loan_info=loan_info, loan_max=LOAN_MAX_MONTHS, refunds=refunds, is_super=scope.is_super(), cycle=cycle, dl_export=dl_export, refunds_total=round(sum(r["amount"] for r in refunds
                  if not r["probable"]), 2), next_month=_add_months(date.today().replace(day=1), 1).strftime("%Y-%m"),
                  open_ids=open_ids, pick=PICK, surescore=SURE, detected=detect_standing_orders(s, bld),
-                 plan_rows=plan_stats(s, bld, bal), pots_total=pots_total, free=free, lines=lines, cands=cands, sure=sure, missing=missing,
+                 plan_rows=stats, pot_groups=pot_groups(bal, stats), pots_total=pots_total, free=free, lines=lines, cands=cands, sure=sure, missing=missing,
                  matched_lines=matched_lines, entry_refs=entry_refs, edit_plan=edit_plan, bld=bld, buildings=scope.filter_query(s.query(Building), Building.id)
                  .order_by(Building.sort, Building.id).all(), items=items, total=round(sum(i.amount for i in items), 2),
                  positions=positions(s, bld), names=names, plans=plans(s, bld), intervals=INTERVALS, balances=bal, entries=entries, exports=exports,
@@ -1284,7 +1303,7 @@ async def bank_line_action(request: Request, lid: int, s: Session = Depends(get_
 # --------------------------------------------------------------------------- Gutschriften: Rechnungen vom Hauptkonto erstatten
 def parse_payee(text: str) -> list[list]:
     """„Rechnung kommt von“: Alternativen mit Komma, Bedingungen einer Alternative mit „&“ (alle müssen passen),
-    z. B. ``MARKT HIRSCHAID & zweck:GRUNDSTEUER, iban:DE…``."""
+    z. B. ``GEMEINDE MUSTERSTADT & zweck:GRUNDSTEUER, iban:DE…``."""
     from . import finance
 
     groups = []
@@ -1349,7 +1368,7 @@ def _rule_hit(groups, t) -> int:
 
 
 def refund_purpose(label: str, t, amount: float, building: Optional[Building], private: bool = False) -> str:
-    """z. B. GUTSCHRIFT RUECKLAGE GRUNDSTEUER GID: 134 RECHNUNG MARKT HIRSCHAID 16.11.2026 147,99 EUR"""
+    """z. B. GUTSCHRIFT RUECKLAGE GRUNDSTEUER GID: 134 RECHNUNG GEMEINDE MUSTERSTADT 16.11.2026 147,99 EUR"""
     code = f"GID: {gid(building.code)} " if building and building.code and not private else ""
     payee = sepa.clean(t.name or t.purpose, 40, umlauts=False).upper()
     date_ = f"{t.booking_date:%d.%m.%Y} " if t.booking_date else ""
@@ -1843,9 +1862,9 @@ def monthly_run(s: Session, bld: Building, today: Optional[date] = None, force: 
 
 
 def config_base() -> str:
-    from .config import config
+    from . import hosts
 
-    return (config.app_base_url or "").rstrip("/")
+    return hosts.admin_base()
 
 
 def monthly_tick(s: Session, today: Optional[date] = None) -> list[str]:

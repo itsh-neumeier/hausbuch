@@ -63,7 +63,8 @@ def for_party(st: dict, party=None) -> str:
     return tenant_default(st)
 
 
-def resolve(s: Session, user, st: dict, path: str = "", next_url: str = "", role_hint: str = "") -> Brand:
+def resolve(s: Session, user, st: dict, path: str = "", next_url: str = "", role_hint: str = "",
+            area: str = "") -> Brand:
     """Name nach Bereich: „/admin…“ = Verwalter-App, „/“ (Mein Zuhause) und Portal-Dokumente = Mieter-App.
     Gemeinsame Seiten (Login, Konto, App) richten sich nach der Rolle bzw. der zuletzt genutzten App."""
     admin = Brand(admin_name(st), "admin", admin_color(st))
@@ -72,6 +73,8 @@ def resolve(s: Session, user, st: dict, path: str = "", next_url: str = "", role
         return admin
     if path == "/" or path.startswith("/portal"):
         return tenant
+    if area:  # eigene Domain je Bereich
+        return admin if area == "admin" else tenant
     if user is not None:
         return admin if user.is_admin else tenant
     if next_url.startswith("/admin") or role_hint == "admin":

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Planung & Kontoauszug{% endblock %}
+{% block content %}
+{% set fin_title = 'Einstellungen' %}
+{% include "_fin_head.html" %}
+<form method="post" action="/admin/finanzen/settings" class="card">
+  <h2>Planung</h2>
+  <div class="grid">
+    <div><label>Hauptkonto (IBAN)</label><input type="text" name="fin_iban" value="{{ fmt_iban(st.fin_iban) }}" placeholder="{{ fmt_iban(main) or 'DE…' }}">
+      <p class="hint muted">Budget und Kategorien beziehen sich auf dieses Konto. Leer = Hauptkonto des Gebäudes.</p></div>
+    <div><label>Zeitraum</label><select name="fin_period"><option value="monat">Kalendermonat</option>
+      <option value="gehalt" {% if st.fin_period == 'gehalt' %}selected{% endif %}>vom Gehaltseingang bis zum nächsten</option></select></div>
+    <div><label>Sicherheitspuffer (€)</label><input type="text" name="fin_buffer" inputmode="decimal" value="{{ st.fin_buffer }}">
+      <p class="hint muted">Bleibt beim Spielraum unangetastet.</p></div>
+  </div>
+  <button>Speichern</button>
+</form>
+<form method="post" action="/admin/finanzen/import" enctype="multipart/form-data" class="card" id="import">
+  <h2>Kontoauszug als Datei einlesen</h2>
+  <p class="muted">Nur nötig ohne Bankzugang oder für ältere Umsätze: Im Online-Banking unter Umsätze als „XML (CAMT V8 – gebuchte Umsätze)“
+  exportieren (auch ZIP oder CSV). Dubletten werden erkannt. {{ count }} Umsätze des Hauptkontos sind gespeichert.</p>
+  <input type="file" name="file" accept=".xml,.zip,.csv,application/xml,text/xml,text/csv,application/zip" required style="max-width:100%">
+  <button>Einlesen</button>
+</form>
+{% endblock %}

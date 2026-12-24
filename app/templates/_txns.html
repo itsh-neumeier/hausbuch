@@ -1,0 +1,39 @@
+{# Umsatzliste: tageweise gruppiert, Zeile aufklappbar. Erwartet: groups, here, optional single (ein Konto) #}
+{% from "_icons.html" import icon %}
+{% for day, rows in groups %}
+<div class="tx-day">{{ day }}</div>
+{% for r in rows %}{% set t = r.t %}
+<details class="tx">
+  <summary>
+    <span class="tx-ic" {% if r.cat %}style="--c:{{ r.cat.color }}"{% endif %}>{% if r.internal %}{{ icon('swap', 18) }}{% else %}{{ r.title.strip()[:1]|upper }}{% endif %}</span>
+    <span class="tx-main"><b>{{ r.title }}</b>
+      <span class="tx-sub">{% if not single %}<span>{{ r.account }}</span>{% endif %}
+        {% if r.internal %}<span>Umbuchung</span>{% elif r.cat %}<span class="tx-cat"><i style="background:{{ r.cat.color }}"></i>{{ r.cat.name }}</span>{% elif r.sugg %}<span class="tx-hint">Vorschlag: {{ r.sugg[0].name }}</span>{% elif r.fin %}<span class="tx-hint">ohne Kategorie</span>{% endif %}
+        {% if t.purpose and t.purpose != r.title %}<span class="tx-purpose">{{ t.purpose[:90] }}</span>{% endif %}</span></span>
+    <span class="tx-amt{{ ' plus' if t.amount > 0 }}">{{ '+' if t.amount > 0 }}{{ t.amount|eur }}</span>
+  </summary>
+  <div class="tx-more">
+    <dl>
+      {% set me_side %}<b>{{ r.account }}</b><br><span class="muted">{{ fmt_iban(r.iban) }}</span>{% endset %}
+      {% set other_side %}<b>{{ r.title if r.internal else (t.name or '–') }}</b>{% if r.internal and t.name %} <span class="muted">({{ t.name }})</span>{% endif %}<br><span class="muted">{{ fmt_iban(r.other_iban) if r.other_iban else 'keine IBAN übermittelt' }}</span>{% endset %}
+      <dt>Von</dt><dd>{{ me_side if t.amount < 0 else other_side }}</dd>
+      <dt>An</dt><dd>{{ other_side if t.amount < 0 else me_side }}</dd>
+      <dt>Verwendungszweck</dt><dd>{{ t.purpose or '–' }}</dd>
+      <dt>Buchung</dt><dd>{{ t.booking_date.strftime('%d.%m.%Y') if t.booking_date else '–' }}{% if t.pending %} · vorgemerkt{% endif %}{% if t.info %} · {{ t.info }}{% endif %}{% if t.e2e %} · Ref. {{ t.e2e }}{% endif %}</dd>
+    </dl>
+    <div class="tx-act">
+      {% if r.fin and not r.internal %}
+      <form method="post" action="/admin/finanzen/txn/{{ r.fin.id }}">
+        <input type="hidden" name="back" value="{{ here }}">
+        <label>Kategorie<select name="category" data-cats data-sel="{{ r.cat.id if r.cat else (r.sugg[0].id if r.sugg else '') }}">
+          {% set pre = r.cat or (r.sugg[0] if r.sugg else none) %}<option value="{{ pre.id if pre }}" selected>{{ pre.name if pre else '– keine –' }}</option></select></label>
+        <label class="check"><input type="checkbox" name="remember" value="1" {% if not r.cat %}checked{% endif %}> künftig immer für diesen Empfänger</label>
+        <button>Speichern</button>
+      </form>
+      {% endif %}
+      {% if r.other_iban and not r.internal %}<a class="btn sec" href="/admin/finanzen/zahlung?{{ {'von': r.iban, 'name': t.name, 'iban': r.other_iban, 'betrag': '%.2f'|format(t.amount|abs)|replace('.', ','), 'zweck': t.purpose[:140] if t.amount < 0 else ''}|urlencode }}#ueberweisung">{{ 'Erneut überweisen' if t.amount < 0 else 'Zurücküberweisen' }}</a>{% endif %}
+    </div>
+  </div>
+</details>
+{% endfor %}{% endfor %}
+<template id="cat-options"><option value="">– keine –</option>{% for c in cats or [] %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</template>

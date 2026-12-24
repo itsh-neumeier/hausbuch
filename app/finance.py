@@ -339,8 +339,12 @@ def overview(s: Session, today: Optional[date] = None) -> dict:
     free = round(room - budget_rest, 2) if room is not None else None
     days_left = max((end - max(today, as_of)).days + 1, 1)
     uncategorized = defaultdict(lambda: {"count": 0, "sum": 0.0, "name": "", "example": None})
+    from .konten import own_ibans
+
+    own = own_ibans(s)  # Umbuchungen zwischen eigenen Konten brauchen keine Kategorie
     for t in txns:
-        if t.booking_date and t.booking_date >= hist_start and matcher.category(t) is None:
+        if t.booking_date and t.booking_date >= hist_start and matcher.category(t) is None \
+                and sepa.normalize_iban(t.iban) not in own:
             u = uncategorized[norm(t.name).strip() or norm(t.purpose).strip()[:30]]
             u["count"] += 1
             u["sum"] += t.amount
@@ -442,19 +446,23 @@ COLORS = ["#16a34a", "#db2777", "#ea580c", "#7c3aed", "#0891b2", "#a16207", "#f5
 
 @router.get("/admin/finanzen/budget", response_class=HTMLResponse)
 def finance_page(request: Request, show: str = "", s: Session = Depends(get_session)):
-    data = overview(s)
-    st = get_settings(s)
-    txns = data["txns"]
-    if show == "offen":
-        txns = [t for t in txns if data["matcher"].category(t) is None]
+    """Budget: was ist bis Periodenende frei, Limits je Kategorie, erwartete Zahlungen."""
     from .banking import refresh_info
-    from .learn import suggestions
 
-    from .konten import accounts_list
+    data = overview(s)
+    if show == "offen":  # frühere Adresse: Umsätze ohne Kategorie
+        return _redirect(f"/admin/finanzen/konto/{data['iban']}?art=offen" if data["iban"] else "/admin/finanzen/umsaetze")
+    due = round((data["low"] or 0) - (data["balance"] or 0) - data["pending_sum"], 2) if data["low"] is not None else 0.0
+    return _page(request, "finance.html", bank_refresh=refresh_info(s), d=data, due_before_low=due,
+                 month=f"{data['start']:%Y-%m}" if data["start"].day == 1 else "31", colors=COLORS)
 
-    sugg = suggestions(s, data["matcher"], txns)
-    return _page(request, "finance.html", bank_refresh=refresh_info(s), sugg=sugg, accs=accounts_list(s), d=data, txns=txns, show=show, kinds=KINDS, st=st,
-                 fmt_iban=sepa.format_iban, colors=COLORS)
+
+@router.get("/admin/finanzen/einstellungen", response_class=HTMLResponse)
+def finance_config(request: Request, s: Session = Depends(get_session)):
+    """Einstellungen: Hauptkonto, Zeitraum, Puffer, Kontoauszug als Datei einlesen."""
+    seed(s)
+    return _page(request, "finance_settings.html", st=get_settings(s), main=finance_iban(s), fmt_iban=sepa.format_iban,
+                 count=s.query(FinTxn).filter(FinTxn.account_iban == finance_iban(s)).count())
 
 
 @router.post("/admin/finanzen/import")
@@ -467,7 +475,7 @@ async def finance_import(request: Request, file: UploadFile, s: Session = Depend
     try:
         txns = bankimport.parse(file.filename or "", data, bals)
     except bankimport.ImportError_ as e:
-        return _redirect("/admin/finanzen/budget", f"Import fehlgeschlagen: {e}")
+        return _redirect("/admin/finanzen/einstellungen#import", f"Import fehlgeschlagen: {e}")
     seed(s)
     from . import konten
 
@@ -477,13 +485,13 @@ async def finance_import(request: Request, file: UploadFile, s: Session = Depend
         budget_alerts(s)
     msg = f"Finanzen: {new} Umsätze neu" + (f", {dup} schon vorhanden" if dup else "")
     if not finance_iban(s):
-        msg = "Bitte zuerst das Hauptkonto (IBAN) eintragen – unten unter Einstellungen."
+        msg = "Bitte zuerst das Hauptkonto (IBAN) eintragen – unter Finanzen → Einstellungen."
     for bld in s.query(Building):
         ibans = {sepa.normalize_iban(bld.account_iban), sepa.normalize_iban(bld.reserve_iban)} - {""}
         if ibans & {sepa.normalize_iban(t.account_iban) for t in txns}:
             m = reserves.ingest_bank(s, bld, txns, bals)
             msg += f" · Rücklagen ({bld.label}): {m}"
-    return _redirect("/admin/finanzen/budget", msg)
+    return _redirect("/admin/finanzen/umsaetze", msg)
 
 
 @router.post("/admin/finanzen/txn/{tid}")
@@ -502,7 +510,9 @@ async def finance_txn(request: Request, tid: int, s: Session = Depends(get_sessi
             t.category_id = None  # künftig per Regel
             msg += f" · Regel „{rule}“ gemerkt"
     s.commit()
-    back = "/admin/finanzen/budget" + ("?show=offen" if form.get("show") == "offen" else "") + "#umsaetze"
+    back = str(form.get("back", ""))
+    if not back.startswith("/admin/finanzen") or "//" in back:
+        back = f"/admin/finanzen/konto/{t.account_iban}"
     return _redirect(back, msg)
 
 
@@ -531,7 +541,7 @@ async def finance_categories(request: Request, s: Session = Depends(get_session)
                           budget=round(parse_float(form.get("new_budget")) or 0.0, 2),
                           rules=str(form.get("new_rules", "")).strip()[:4000], color=COLORS[n % len(COLORS)], sort=n))
     s.commit()
-    return _redirect("/admin/finanzen/budget#kategorien", "Kategorien gespeichert")
+    return _redirect("/admin/finanzen/lernen#kategorien", "Kategorien gespeichert")
 
 
 @router.post("/admin/finanzen/budget/{cid}")
@@ -561,7 +571,7 @@ async def finance_settings(request: Request, s: Session = Depends(get_session)):
     form = await request.form()
     iban = sepa.normalize_iban(str(form.get("fin_iban", "")))
     if iban and not sepa.iban_ok(iban):
-        return _redirect("/admin/finanzen/budget#einstellungen", f"IBAN {iban} ist ungültig.")
+        return _redirect("/admin/finanzen/einstellungen", f"IBAN {iban} ist ungültig.")
     buffer = str(form.get("fin_buffer", "0")).replace(",", ".").strip()
     try:
         buffer = f"{max(float(buffer or 0), 0):.2f}"
@@ -570,4 +580,4 @@ async def finance_settings(request: Request, s: Session = Depends(get_session)):
     save_settings(s, {"fin_iban": iban, "fin_period": "gehalt" if form.get("fin_period") == "gehalt" else "monat",
                       "fin_buffer": buffer})
     s.commit()
-    return _redirect("/admin/finanzen/budget", "Einstellungen gespeichert")
+    return _redirect("/admin/finanzen/einstellungen", "Einstellungen gespeichert")

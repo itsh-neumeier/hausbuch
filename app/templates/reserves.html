@@ -1,18 +1,15 @@
 {% extends "base.html" %}
 {% block title %}Rücklagen{% endblock %}
 {% block content %}
-<h1>Rücklagen</h1>
-{% include "_fin_nav.html" %}
-{% include "_refresh.html" %}
-<p class="muted">Für Kosten, die die Mieter monatlich zahlen, deren Rechnung aber erst später kommt (z. B. Wassergeld, IPTV,
-Kaminkehrer): je abgeschlossener Abrechnung, Partei und Position eine Überweisung vom Girokonto aufs Rücklagenkonto –
-als <b>SEPA-Datei</b> zum Hochladen im Online-Banking („Datei-Übergabe“).</p>
+{% set fin_title = 'Rücklagen' %}
+{% set fin_sub = bld.label if buildings|length < 2 else none %}
+{% set here = '/admin/reserves?building=%d'|format(bld.id) %}
+{% include "_fin_head.html" %}
+{% set direkt_in = bld.fints_submit is not false and (bld.account_iban or '')|replace(' ', '')|upper in fints %}
+{% set direkt_out = bld.fints_submit is not false and (bld.reserve_iban or '')|replace(' ', '')|upper in fints %}
 
 {% if buildings|length > 1 %}
-<form method="get" class="card"><label>Gebäude</label>
-  <select name="building" onchange="this.form.submit()">
-  {% for b in buildings %}<option value="{{ b.id }}" {% if b.id == bld.id %}selected{% endif %}>{{ b.label }}</option>{% endfor %}
-  </select></form>
+<nav class="f-pills" aria-label="Gebäude">{% for b in buildings %}<a href="?building={{ b.id }}" class="{{ 'on' if b.id == bld.id }}">{{ b.label }}</a>{% endfor %}</nav>
 {% endif %}
 
 {% if dl_export and dl_export.manual %}
@@ -55,51 +52,22 @@ document.addEventListener('click', (e) => {
 z. B. „Trinkwasser“ oder „IPTV“ das Häkchen <b>„Rücklage bilden“</b> setzen.</div>
 {% endif %}
 {% if problems %}
-<div class="warn">Konten unvollständig: {{ problems|join(' · ') }} – unten unter „Konten“ eintragen.</div>
+<div class="warn">Konten unvollständig: {{ problems|join(' · ') }} . <a href="#konten">Konten eintragen</a></div>
 {% endif %}
 
-{% if problems %}<details class="card" id="konten" {% if problems %}open{% endif %}>
-  <summary><b>🏦 Konten</b> <span class="muted">Hauptkonto {{ fmt_iban(bld.account_iban) or "–" }} → Rücklagenkonto {{ fmt_iban(bld.reserve_iban) or "–" }}</span></summary>
-  <p class="muted">Kontoinhaber genau so eintragen, wie er bei der Bank geführt wird – die Bank prüft beim Hochladen, ob
-  Name und IBAN zusammenpassen (Empfängerprüfung).</p>
-  <form method="post" action="/admin/reserves/accounts">
-    <input type="hidden" name="building" value="{{ bld.id }}">
-    <h3>Hauptkonto / Girokonto</h3>
-    <div class="grid">
-      <div><label>Kontoinhaber</label><input type="text" name="account_name" maxlength="70" value="{{ bld.account_name }}"></div>
-      <div><label>IBAN</label><input type="text" name="account_iban" value="{{ fmt_iban(bld.account_iban) }}" placeholder="DE.. .... .... .... .... .."></div>
-      <div><label>BIC (optional)</label><input type="text" name="account_bic" maxlength="11" value="{{ bld.account_bic }}"></div>
-    </div>
-    <h3>Rücklagenkonto</h3>
-    <div class="grid">
-      <div><label>Kontoinhaber</label><input type="text" name="reserve_name" maxlength="70" value="{{ bld.reserve_name }}"></div>
-      <div><label>IBAN</label><input type="text" name="reserve_iban" value="{{ fmt_iban(bld.reserve_iban) }}"></div>
-      <div><label>BIC (optional)</label><input type="text" name="reserve_bic" maxlength="11" value="{{ bld.reserve_bic }}"></div>
-    </div>
-    <div class="grid">
-      <div><label>Rücklagen ab Abrechnungsmonat</label><input type="month" name="reserve_start" value="{{ bld.reserve_start }}">
-        <p class="muted" style="margin:4px 0 0">Ältere Abrechnungen werden ignoriert (leer = alle).</p></div>
-      <div><label>Format</label><select name="sepa_format">{% for k, v in formats.items() %}<option value="{{ k }}" {% if k == bld.sepa_format %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
-    </div>
-    <div class="check"><input type="checkbox" name="reserve_owner" id="rl-own" {% if bld.reserve_owner %}checked{% endif %}><label for="rl-own" style="margin:0">Anteil des Eigentümers ebenfalls zurücklegen (Verwendungszweck „EIGENTUEMER …“)</label></div>
-    <div class="check"><input type="checkbox" name="reserve_no_file" id="rl-nofile" {% if bld.reserve_no_file %}checked{% endif %}><label for="rl-nofile" style="margin:0">Rücklagenkonto ohne Datei-Übergabe (Sparkonto): Gutschriften als <b>eine Überweisung von Hand</b> statt XML-Datei</label></div>
-    {% if fints %}<input type="hidden" name="fints_form" value="1">
-    <div class="check"><input type="checkbox" name="fints_submit" id="rl-fints-a" {% if bld.fints_submit is not false %}checked{% endif %}><label for="rl-fints-a" style="margin:0">🏦 Neue Aufträge (Sammelauftrag, Gutschriften, Monatslauf) <b>sofort per FinTS einreichen</b> – nur noch per pushTAN freigeben</label></div>{% endif %}
-    <h3>Monatlicher Sammelauftrag per E-Mail</h3>
-    <div class="check"><input type="checkbox" name="sepa_mail" id="rl-mail" {% if bld.sepa_mail %}checked{% endif %}><label for="rl-mail" style="margin:0">jeden Monat die SEPA-Datei (XML) für den Folgemonat per E-Mail schicken</label></div>
-    <div class="grid">
-      <div><label>an (leer = Super-Admins)</label><input type="text" name="sepa_mail_to" value="{{ bld.sepa_mail_to }}" placeholder="name@beispiel.de"></div>
-      <div><label>Versand am … des Vormonats</label><input type="number" name="sepa_mail_day" min="1" max="28" value="{{ bld.sepa_mail_day or 25 }}"></div>
-    </div>
-    <p class="muted" style="margin:4px 0 0">Ausführungsdatum in der Datei: erster Bankarbeitstag des Monats. Je Monat genau eine Datei
-    {% if bld.sepa_mail_last %}– zuletzt versandt: {{ bld.sepa_mail_last[5:] }}/{{ bld.sepa_mail_last[:4] }}{% endif %}.</p>
-    <button>Konten speichern</button>
-  </form>
-  <form method="post" action="/admin/reserves/monthly/send" style="margin-top:8px" onsubmit="return confirm('Sammelauftrag für den kommenden Monat jetzt erzeugen und per E-Mail senden?')">
-    <input type="hidden" name="building" value="{{ bld.id }}">
-    <button class="sec">📧 Sammelauftrag für den kommenden Monat jetzt senden</button>
-  </form>
-</details>{% endif %}
+
+<div class="f-total f-acctsum">
+  <div><span class="muted">Rücklagenkonto{% if bld.bank_reserve_date %} am {{ bld.bank_reserve_date.strftime('%d.%m.') }}{% endif %}</span><strong>{{ bld.bank_reserve_balance|eur if bld.bank_reserve_balance is not none else '–' }}</strong></div>
+  <div><span class="muted">in Töpfen verplant</span><strong>{{ pots_total|eur }}</strong></div>
+  <div><span class="muted">nicht zugeordnet</span><strong class="{{ 'neg' if free is not none and free < 0 }}">{{ free|eur if free is not none else '–' }}</strong></div>
+</div>
+
+{% set n_ref = refunds|rejectattr('probable')|list|length %}
+<nav class="f-seg f-panelnav" data-panels>
+  <a href="#toepfe" class="on">Töpfe</a><a href="#zufuehren">Zuführen{% if items %}<em>{{ items|length }}</em>{% endif %}</a><a href="#gutschriften">Gutschriften{% if n_ref %}<em>{{ n_ref }}</em>{% endif %}</a><a href="#abgleich">Abgleich{% if lines %}<em>{{ lines|length }}</em>{% endif %}</a><a href="#buchungen">Buchungen</a>{% if is_super %}<a href="#selbstkredit">Selbstkredit</a>{% endif %}<a href="#konten">Konten &amp; Monatslauf</a>
+</nav>
+
+<section class="panel on f-pots" data-panel="toepfe">
 <div class="card cycle" id="ablauf">
   <div class="cycle-head"><b>Monatsablauf {{ cycle.month.strftime('%m/%Y') }}</b>
     <span class="badge cycle-phase{{ ' ok' if cycle.done }}">Phase: {{ cycle.phase }}</span></div>
@@ -111,93 +79,26 @@ z. B. „Trinkwasser“ oder „IPTV“ das Häkchen <b>„Rücklage bilden“</
   </ol>
 </div>
 
-<h2>Rücklagenkonto</h2>
-<div class="card">
-  <div class="kpis">
-    <div><div class="muted">Kontostand laut Bank{% if bld.bank_reserve_date %} ({{ bld.bank_reserve_date.strftime('%d.%m.%Y') }}){% endif %}</div>
-      <div class="kpi">{{ bld.bank_reserve_balance|eur if bld.bank_reserve_balance is not none else '–' }}</div></div>
-    <div><div class="muted">verteilt auf Töpfe</div><div class="kpi">{{ pots_total|eur }}</div></div>
-    <div><div class="muted">frei / nicht zugeordnet</div>
-      <div class="kpi" {% if free is not none and free < 0 %}style="color:var(--danger)"{% endif %}>{{ free|eur if free is not none else '–' }}</div></div>
-    <div><div class="muted">Hauptkonto{% if bld.bank_main_date %} ({{ bld.bank_main_date.strftime('%d.%m.%Y') }}){% endif %}</div>
-      <div class="kpi" {% if bld.bank_main_balance is not none and bld.bank_main_balance < 0 %}style="color:var(--danger)"{% endif %}>{{ bld.bank_main_balance|eur if bld.bank_main_balance is not none else '–' }}</div></div>
-  </div>
-  {% if bld.bank_reserve_balance is none %}<p class="muted">Kontostände kommen aus dem Kontoauszug (CAMT) – unten unter „Kontoabgleich“ einlesen.</p>
-  {% elif free %}<p class="muted">„Frei“ = Kontostand minus Summe der Töpfe: Geld ohne Zweck, z. B. der Anfangsbestand vor dem ersten
-  eingelesenen Auszug{% if bld.bank_reserve_open is not none %} ({{ bld.bank_reserve_open|eur }} am {{ bld.bank_reserve_open_date.strftime('%d.%m.%Y') }}){% endif %}.
-  Über „Anfangsbestand“ auf die Töpfe verteilen.</p>{% endif %}
-  {% set pl_in = balances|sum(attribute='planned_in') %}{% set pl_out = balances|sum(attribute='planned_out') %}
-  {% if pl_in or pl_out %}<div class="muted">vorgemerkt (Datei noch nicht ausgeführt):
-    {% if pl_in %}+{{ pl_in|eur }}{% endif %} {% if pl_out %}{{ pl_out|eur }}{% endif %}</div>{% endif %}
-  <div class="scroll" style="margin-top:10px"><table>
-    <tr><th>Topf</th><th class="r">Zuführungen</th><th class="r">Auszahlungen</th><th class="r">Stand</th><th class="r">vorgemerkt</th></tr>
-    {% for r in balances %}
-    <tr><td>{{ r.name }}</td><td class="r">{{ r['in']|eur }}</td><td class="r">{{ (-r['out'] if r['out'] else 0)|eur }}</td>
-      <td class="r"><b>{{ r.total|eur }}</b></td>
-      <td class="r muted">{% if r.planned_in %}+{{ r.planned_in|eur }}{% endif %} {% if r.planned_out %}{{ r.planned_out|eur }}{% endif %}</td></tr>
-    {% else %}<tr><td colspan="5" class="muted">Noch keine Buchungen.</td></tr>{% endfor %}
-  </table></div>
+
+<div class="card scroll">
+  <table class="pots">
+    <tr><th>Topf</th><th class="r">Stand</th><th class="r">Rate / Monat</th><th>Fällig</th><th class="r">Ausgaben 12 Mon.</th><th></th></tr>
+    {% for g in pot_groups %}
+    <tr class="grp"><td>{{ g.title }}</td><td class="r">{{ g.sum|eur }}</td><td class="r">{{ g.rate|eur if g.rate else '' }}</td><td colspan="3"></td></tr>
+    {% for x in g.rows %}{% set p = x.plan.plan if x.plan else none %}
+    <tr{% if p and not p.active %} class="muted"{% endif %}>
+      <td>{% if p %}<a class="f-potname" href="?building={{ bld.id }}&amp;plan={{ p.id }}#feste">{{ x.name }}</a>{% else %}{{ x.name }}{% endif %}{% if p and p.funding == 'manuell' %} <span class="badge">geschützt</span>{% elif p and p.funding == 'dauerauftrag' %} <span class="badge">Dauerauftrag</span>{% endif %}{% if p and not p.active %} <span class="badge">inaktiv</span>{% endif %}
+        {% if x.plan and x.plan.soll %}<span class="f-short muted">{{ x.plan.soll|eur }} im Monat</span>{% endif %}
+        {% if x.plan and x.plan.hint %}<br><span class="hint" style="color:var(--warn)">{{ x.plan.hint }}</span>{% endif %}</td>
+      <td class="r"><b class="{{ 'neg' if x.total < -0.004 }}">{{ x.total|eur }}</b>{% if x.planned_in or x.planned_out %}<br><span class="muted">vorgemerkt {% if x.planned_in %}+{{ x.planned_in|eur }}{% endif %} {% if x.planned_out %}{{ x.planned_out|eur }}{% endif %}</span>{% endif %}</td>
+      <td class="r">{% if x.plan and x.plan.soll %}{{ x.plan.soll|eur }}{% elif not p and x.ref[:3] != 'kr:' %}<span class="muted">laut Abrechnung</span>{% endif %}</td>
+      <td>{{ p.due_note if p else '' }}</td>
+      <td class="r">{{ x.plan.out12|eur if x.plan and x.plan.out12 else '' }}</td>
+      <td class="r">{% if p %}<a href="?building={{ bld.id }}&amp;plan={{ p.id }}#feste">Bearbeiten</a>{% endif %}</td>
+    </tr>{% endfor %}{% else %}<tr><td colspan="6" class="muted">Noch keine Töpfe.</td></tr>{% endfor %}
+  </table>
 </div>
-
-<h2>Monatlicher Sammelauftrag Rücklagen (Zuführungen)</h2>
-<form method="post" action="/admin/reserves/export" class="card" {% if bld.fints_submit is not false and (bld.account_iban or '')|replace(' ', '')|upper in fints %}data-confirm="Der Sammelauftrag wird sofort per FinTS bei der Bank eingereicht (Überweisung Hauptkonto → Rücklagenkonto, danach pushTAN-Freigabe)."{% endif %}>
-  <input type="hidden" name="building" value="{{ bld.id }}">
-  {% if items %}
-  <div class="scroll"><table>
-    <tr><th><input type="checkbox" checked aria-label="alle" onclick="document.querySelectorAll('.rl-item').forEach(c => c.checked = this.checked); rlSum()"></th>
-      <th>Monat</th><th>Partei</th><th>Position</th><th class="r">Betrag</th><th>Verwendungszweck</th></tr>
-    {% for i in items %}
-    <tr>
-      <td><input type="checkbox" class="rl-item" name="items" value="{{ i.key }}" data-amount="{{ i.amount }}" checked onchange="rlSum()"></td>
-      <td>{% if i.billing %}<a href="/admin/billings/{{ i.billing.id }}">{{ i.period_text }}</a>{% else %}{{ i.period_text }}{% endif %}</td>
-      <td>{% if i.party %}{{ i.party.name }}{% if i.party.unit_id %} <span class="muted">({{ i.party.unit_id }})</span>{% endif %}{% else %}<span class="muted">feste Rücklage</span>{% endif %}</td>
-      <td>{{ i.pos.name }}</td>
-      <td class="r">{{ i.amount|eur }}</td>
-      <td><code style="font-size:11px">{{ i.purpose }}</code></td>
-    </tr>
-    {% endfor %}
-  </table></div>
-  <div class="grid" style="margin-top:10px">
-    <div><label>Ausführungsdatum</label><input type="date" name="exec_date" value="{{ exec_date.isoformat() }}" min="{{ today.isoformat() }}">
-      <p class="muted" style="margin:4px 0 0">Vorschlag: spätestes Zahlungsziel der Mieter, frühestens nächster Bankarbeitstag.</p></div>
-    <div><label>Summe</label><div style="font-size:1.4rem;font-weight:700" id="rl-sum">{{ total|eur }}</div>
-      <span class="muted" id="rl-count">{{ items|length }} Überweisung(en)</span></div>
-  </div>
-  <button {% if problems %}disabled title="Erst Konten eintragen"{% endif %}>📄 SEPA-Datei erzeugen</button>
-  <p class="muted">Eine Sammelüberweisung (eine logische Datei) im Format {{ bld.sepa_format }}; Dateiname nur mit erlaubten
-  Zeichen. Nach dem Hochladen und der Ausführung unten bei „SEPA-Dateien“ <b>✓ Ausgeführt</b> bestätigen – erst dann zählt der
-  Betrag im Rücklagenkonto. Wird die Datei abgelehnt: „Verwerfen“, die Posten sind dann wieder offen.</p>
-  {% else %}<p class="muted">Keine offenen Beträge – alle abgeschlossenen Abrechnungen und festen Rücklagen sind zurückgelegt.</p>{% endif %}
-</form>
-
-<h2 id="feste">Rücklagen-Töpfe (außerhalb der Abrechnung)</h2>
-<div class="card">
-  <p class="muted">Für Immobilie <b>und</b> Privates – z. B. Grundsteuer, Wohngebäudeversicherung, KFZ-Steuer, TÜV, Abos.
-  <b>Dauerauftrag</b>: die Bank überweist, die App ordnet die Umsätze aus dem Kontoauszug per Stichwort zu.
-  <b>SEPA-Datei</b>: der Anteil wird oben als offene Zuführung angeboten. Soll = Jahresbetrag / 12 – weicht der Dauerauftrag ab,
-  steht ein Hinweis dabei.</p>
-  {% if plan_rows %}
-  <div class="scroll"><table>
-    <tr><th>Topf</th><th>Weg</th><th class="r">Jahresbetrag</th><th class="r">Soll / Monat</th><th class="r">Dauerauftrag</th>
-      <th class="r">Ist (12 Mon.)</th><th class="r">Ausgaben (12 Mon.)</th><th class="r">Stand</th><th></th></tr>
-    {% for r in plan_rows %}{% set p = r.plan %}
-    <tr{% if not p.active %} class="muted"{% endif %}>
-      <td><b>{{ p.name }}</b> <span class="badge">{{ 'Privat' if p.category == 'privat' else 'Immobilie' }}</span>{% if not p.active %} <span class="badge">inaktiv</span>{% endif %}
-        {% if p.due_note %}<br><span class="muted" style="font-size:12px">fällig: {{ p.due_note }}</span>{% endif %}
-        {% if r.hint %}<br><span style="font-size:12px;color:var(--warn)">⚠ {{ r.hint }}</span>{% endif %}</td>
-      <td>{{ {'dauerauftrag': 'Dauerauftrag', 'manuell': '🔒 Manuell'}.get(p.funding, 'SEPA-Datei') }}{% if p.funding == 'sepa' %}<br><span class="muted" style="font-size:12px">{{ p.rate|eur }} {{ intervals.get(p.interval, '') }}</span>{% endif %}</td>
-      <td class="r">{{ p.annual_amount|eur }}</td><td class="r">{{ r.soll|eur }}</td>
-      <td class="r">{{ p.standing_order|eur if p.funding == 'dauerauftrag' else '–' }}</td>
-      <td class="r">{{ r.ist|eur }}</td><td class="r">{{ r.out12|eur }}</td>
-      <td class="r"><b {% if r.stand < 0 %}style="color:var(--danger)"{% endif %}>{{ r.stand|eur }}</b></td>
-      <td style="white-space:nowrap"><a class="btn sec" href="?building={{ bld.id }}&plan={{ p.id }}#feste">Bearbeiten</a>
-        <form method="post" action="/admin/reserves/plan/{{ p.id }}/delete" style="display:inline" onsubmit="return confirm('Topf löschen? Steht er auf 0 €, wird er entfernt und sein Buchungsverlauf archiviert – sonst nur deaktiviert.')"><button class="sec">Löschen</button></form></td>
-    </tr>{% endfor %}
-    {% set dsum = plan_rows|selectattr('plan.funding', 'equalto', 'dauerauftrag')|selectattr('plan.active')|map(attribute='plan.standing_order')|sum %}
-    {% set ssum = plan_rows|selectattr('plan.active')|sum(attribute='soll') %}
-    <tr><td colspan="3"><b>Summe (aktive Töpfe)</b></td><td class="r"><b>{{ ssum|eur }}</b></td><td class="r"><b>{{ dsum|eur }}</b></td><td colspan="4"></td></tr>
-  </table></div>
-  {% endif %}
+<div class="card" id="feste">
   {% if plan_rows|selectattr('plan.funding', 'equalto', 'dauerauftrag')|selectattr('plan.active')|list %}
   <form method="post" action="/admin/reserves/plans/cut" class="cut-box" onsubmit="return confirm('Alle Dauerauftrags-Töpfe auf monatlichen Sammelauftrag umstellen? Danach die Daueraufträge bei der Bank löschen.')">
     <input type="hidden" name="building" value="{{ bld.id }}">
@@ -222,71 +123,83 @@ z. B. „Trinkwasser“ oder „IPTV“ das Häkchen <b>„Rücklage bilden“</
       <div><label>Weg</label><select name="funding"><option value="sepa">SEPA-Datei aus der App</option><option value="dauerauftrag" {% if ep and ep.funding == 'dauerauftrag' %}selected{% endif %}>Dauerauftrag der Bank</option>
         <option value="manuell" {% if ep and ep.funding == 'manuell' %}selected{% endif %}>Manuell (geschützt – z. B. Urlaub)</option></select></div>
       <div><label>Dauerauftrag aktuell (€/Monat)</label><input type="text" name="standing_order" inputmode="decimal" value="{{ ep.standing_order|num(2) if ep and ep.standing_order else '' }}" placeholder="50,00"></div>
-      <div><label>Rechnung kommt von (Hauptkonto)</label><input type="text" name="payee_rules" maxlength="400" value="{{ ep.payee_rules if ep else '' }}" placeholder="z. B. MARKT HIRSCHAID &amp; zweck:GRUNDSTEUER  (Komma = oder, &amp; = und)"></div>
+      <div><label>Rechnung kommt von (Hauptkonto)</label><input type="text" name="payee_rules" maxlength="400" value="{{ ep.payee_rules if ep else '' }}" placeholder="z. B. GEMEINDE MUSTERSTADT &amp; zweck:GRUNDSTEUER  (Komma = oder, &amp; = und)"></div>
       <div><label>Stichworte im Kontoauszug</label><input type="text" name="keywords" maxlength="200" value="{{ ep.keywords if ep else '' }}" placeholder="leer = aus Name/Zweck; Varianten mit Komma: KFZ STEUER OPEL, INSIGNIA STEUER"></div>
     </div>
     {% if ep %}<div class="check"><input type="checkbox" name="active" id="rp-act" {% if ep.active %}checked{% endif %}><label for="rp-act" style="margin:0">aktiv</label></div>{% endif %}
     <button>Speichern</button>
   </form></details>
+  {% if ep %}<form method="post" action="/admin/reserves/plan/{{ ep.id }}/delete" onsubmit="return confirm('Topf löschen? Steht er auf 0 €, wird er entfernt und sein Buchungsverlauf archiviert, sonst nur deaktiviert.')"><button class="sec">Topf löschen</button></form>{% endif %}
 </div>
+</section>
 
-
-
-
-
-
-
-
-
-{% if refunds or is_super %}
-<h2 id="selbstkredit">💳 Selbstkredit aus den Rücklagen</h2>
-<div class="card">
-  <p class="muted" style="margin-top:0">Kurzfristig Geld aus den freien Rücklagen aufs Hauptkonto leihen und in höchstens {{ loan_max }} Monatsraten
-  über den monatlichen Sammelauftrag zurückzahlen. Erlaubt nur, wenn das Geld frei ist (Freies Vermögen bzw. nicht zugeordnet,
-  abzüglich laufender Selbstkredite) und die Rate in den durchschnittlichen Monatsüberschuss des Hauptkontos passt.</p>
-  <div class="finding-values" style="margin-bottom:8px">
-    <span>frei verfügbar: <b>{{ loan_info.available|eur }}</b></span>
-    <span>Monatsüberschuss Ø 3 Monate: <b>{{ loan_info.surplus|eur if loan_info.surplus is not none else 'nicht prüfbar' }}</b></span>
-    {% if loan_info.other_rates %}<span>laufende Raten: <b>{{ loan_info.other_rates|eur }}</b>/Monat</span>{% endif %}
-  </div>
-  {% if is_super %}
-  <form method="post" action="/admin/reserves/loan" class="grid" data-confirm="Selbstkredit: Der Betrag wird vom Rücklagenkonto aufs Hauptkonto ausgezahlt (per FinTS), die Raten laufen ab nächstem Monat im Sammelauftrag.">
-    <input type="hidden" name="building" value="{{ bld.id }}">
-    <div><label>Wofür</label><input type="text" name="name" maxlength="40" placeholder="z. B. Überbrückung Dezember"></div>
-    <div><label>Betrag (€)</label><input type="text" name="amount" inputmode="decimal" id="ln-amount" required></div>
-    <div><label>Laufzeit</label><select name="months" id="ln-months">{% for m in range(1, loan_max + 1) %}<option value="{{ m }}" {% if m == 3 %}selected{% endif %}>{{ m }} Monat{{ 'e' if m > 1 }}</option>{% endfor %}</select></div>
-    <div><label>&nbsp;</label><button {% if loan_info.available <= 0 %}disabled{% endif %}>💳 Leihen &amp; auszahlen</button>
-      <div class="muted" id="ln-rate" style="font-size:.9rem"></div></div>
-  </form>
-  <script>
-  (() => { const a = document.getElementById('ln-amount'), m = document.getElementById('ln-months'), o = document.getElementById('ln-rate');
-    const surplus = {{ loan_info.surplus if loan_info.surplus is not none else 'null' }}, other = {{ loan_info.other_rates }};
-    const f = () => { const v = parseFloat((a.value || '').replace(/\./g, '').replace(',', '.')) || 0, n = +m.value;
-      if (!v) { o.textContent = ''; return; }
-      const r = Math.round(v / n * 100) / 100; o.textContent = n + ' × ' + r.toLocaleString('de-DE', {minimumFractionDigits: 2}) + ' €' +
-        (surplus !== null && r + other > surplus ? ' – passt nicht in den Monatsüberschuss' : ''); };
-    a.addEventListener('input', f); m.addEventListener('change', f); })();
-  </script>
-  {% endif %}
-  {% if loans %}
-  <div class="scroll" style="margin-top:10px"><table>
-    <tr><th>Selbstkredit</th><th class="r">Betrag</th><th>Raten</th><th class="r">getilgt</th><th class="r">offen</th><th>Status</th><th></th></tr>
-    {% for ln, st in loans %}
-    <tr><td>{{ ln.name }}<br><span class="muted" style="font-size:.85rem">{{ ln.created_at.strftime('%d.%m.%Y') }}</span></td>
-      <td class="r">{{ ln.amount|eur }}</td>
-      <td>{{ st.rates|length }} × {{ st.rates[0]|eur }} ab {{ ln.start[5:] }}/{{ ln.start[:4] }}</td>
-      <td class="r">{{ st.repaid|eur }}<span class="bar"><i style="width:{{ ((st.repaid / ln.amount * 100) if ln.amount else 0)|round|int }}%"></i></span></td>
-      <td class="r">{{ st.open|eur if st.paid_out else ln.amount|eur }}</td>
-      <td>{{ {'offen': 'wird ausgezahlt', 'laufend': 'läuft', 'getilgt': '✓ getilgt'}.get(ln.status, ln.status) }}</td>
-      <td>{% if ln.status != 'getilgt' and not st.repaid %}<form method="post" action="/admin/reserves/loan/{{ ln.id }}/cancel" onsubmit="return confirm('Selbstkredit verwerfen? Nur wenn die Auszahlung NICHT ausgeführt wurde.')"><button class="sec small">verwerfen</button></form>{% endif %}</td></tr>
+<section class="panel" data-panel="zufuehren">
+<form method="post" action="/admin/reserves/export" class="card" {% if bld.fints_submit is not false and (bld.account_iban or '')|replace(' ', '')|upper in fints %}data-confirm="Der Sammelauftrag wird sofort per FinTS bei der Bank eingereicht (Überweisung Hauptkonto → Rücklagenkonto, danach pushTAN-Freigabe)."{% endif %}>
+  <input type="hidden" name="building" value="{{ bld.id }}">
+  <h2>Vom Hauptkonto aufs Rücklagenkonto</h2>
+  {% if items %}
+  <div class="scroll"><table>
+    <tr><th><input type="checkbox" checked aria-label="alle" onclick="document.querySelectorAll('.rl-item').forEach(c => c.checked = this.checked); rlSum()"></th>
+      <th>Monat</th><th>Partei</th><th>Position</th><th class="r">Betrag</th><th>Verwendungszweck</th></tr>
+    {% for i in items %}
+    <tr>
+      <td><input type="checkbox" class="rl-item" name="items" value="{{ i.key }}" data-amount="{{ i.amount }}" checked onchange="rlSum()"></td>
+      <td>{% if i.billing %}<a href="/admin/billings/{{ i.billing.id }}">{{ i.period_text }}</a>{% else %}{{ i.period_text }}{% endif %}</td>
+      <td>{% if i.party %}{{ i.party.name }}{% if i.party.unit_id %} <span class="muted">({{ i.party.unit_id }})</span>{% endif %}{% else %}<span class="muted">feste Rücklage</span>{% endif %}</td>
+      <td>{{ i.pos.name }}</td>
+      <td class="r">{{ i.amount|eur }}</td>
+      <td><code style="font-size:11px">{{ i.purpose }}</code></td>
+    </tr>
     {% endfor %}
   </table></div>
-  {% endif %}
-</div>
+  <div class="grid" style="margin-top:10px">
+    <div><label>Ausführungsdatum</label><input type="date" name="exec_date" value="{{ exec_date.isoformat() }}" min="{{ today.isoformat() }}">
+      <p class="muted" style="margin:4px 0 0">Vorschlag: spätestes Zahlungsziel der Mieter, frühestens nächster Bankarbeitstag.</p></div>
+    <div><label>Summe</label><div style="font-size:1.4rem;font-weight:700" id="rl-sum">{{ total|eur }}</div>
+      <span class="muted" id="rl-count">{{ items|length }} Überweisung(en)</span></div>
+  </div>
+  <button {% if problems %}disabled title="Erst Konten eintragen"{% endif %}>{{ 'Einreichen' if direkt_in else 'SEPA-Datei erzeugen' }}</button>
+  <p class="muted">{% if direkt_in %}Geht als ein Sammelauftrag an die Bank, du gibst ihn per TAN frei.{% else %}Eine Sammelüberweisung im Format {{ bld.sepa_format }}. Nach dem Hochladen im Online-Banking unten als ausgeführt bestätigen.{% endif %}</p>
+  {% else %}<p class="muted">Keine offenen Beträge – alle abgeschlossenen Abrechnungen und festen Rücklagen sind zurückgelegt.</p>{% endif %}
+</form>
 
-<h2 id="gutschriften">Offene Gutschriften – Rechnungen vom Hauptkonto</h2>
+<div class="card scroll"><h2>Bisherige Aufträge</h2><table>
+  <tr><th>Erstellt</th><th>Art</th><th>Ausführung</th><th class="r">Anzahl</th><th class="r">Summe</th><th>Datei</th><th>Status</th></tr>
+  {% for ex in exports %}
+  <tr><td>{{ ex.created_at.strftime('%d.%m.%Y %H:%M') }}{% if ex.created_by %} <span class="muted">· {{ ex.created_by }}</span>{% endif %}</td>
+    <td>{{ 'Zuführung' if ex.kind == 'in' else 'Auszahlung' }}</td>
+    <td>{{ ex.exec_date.strftime('%d.%m.%Y') if ex.exec_date else '' }}</td>
+    <td class="r">{{ ex.count }}</td><td class="r">{{ ex.total|eur }}</td>
+    <td>{% if ex.manual %}<a href="?building={{ bld.id }}&dl={{ ex.id }}">Überweisung von Hand · {{ ex.token }}</a><br><span class="muted" style="font-size:12px">{{ ex.manual_purpose }}</span>
+      {% else %}<a href="/admin/reserves/export/{{ ex.id }}.xml">⬇ {{ ex.filename }}</a>{% endif %}</td>
+    <td style="min-width:220px">
+    {% if ex.status == 'done' %}
+      <span class="badge" style="background:#dcfce7;color:#166534">✓ ausgeführt</span>
+      <span class="muted" style="font-size:12px">{{ ex.confirmed_at.strftime('%d.%m.%Y') if ex.confirmed_at }}{% if ex.confirmed_by %} · {{ ex.confirmed_by }}{% endif %}</span>
+      <form method="post" action="/admin/reserves/export/{{ ex.id }}/confirm" style="display:inline" onsubmit="return confirm('Bestätigung zurücknehmen?')"><input type="hidden" name="undo" value="1"><button class="sec">zurücknehmen</button></form>
+    {% else %}
+      <span class="badge" style="background:#fef3c7;color:#92400e">⏳ wartet auf Ausführung</span>
+      {% set debtor_iban = (bld.account_iban if ex.kind == 'in' else bld.reserve_iban)|replace(' ', '')|upper %}
+      {% if debtor_iban in fints %}<form method="post" action="/admin/bank/export/{{ ex.id }}" style="display:flex;gap:6px;align-items:center;margin-top:4px" data-confirm="{{ ex.count }} Überweisung(en) über {{ ex.total|eur }} werden per FinTS bei der Bank eingereicht.">
+        <input type="hidden" name="back" value="/admin/reserves?building={{ bld.id }}">
+        {% if not fints[debtor_iban] %}<input type="password" name="pin" placeholder="Bank-PIN" autocomplete="off" required style="max-width:9rem">{% endif %}
+        <button>Einreichen</button>{% if ex.exec_date and ex.exec_date > today and not ex.manual %}<button class="sec" name="now" value="1">sofort</button>{% endif %}</form>{% endif %}
+      <form method="post" action="/admin/reserves/export/{{ ex.id }}/confirm" style="display:flex;gap:6px;align-items:center;margin-top:4px">
+        <input type="date" name="executed_on" value="{{ (ex.exec_date or today).isoformat() }}" style="width:auto" aria-label="ausgeführt am">
+        <button>✓ Ausgeführt</button></form>
+      <form method="post" action="/admin/reserves/export/{{ ex.id }}/delete" style="display:inline" onsubmit="return confirm('Datei verwerfen? Nur wenn sie NICHT ausgeführt wurde – die Posten sind danach wieder offen.')"><button class="sec">Verwerfen</button></form>
+      {% if ex.kind == 'out' and not ex.manual %}<form method="post" action="/admin/reserves/export/{{ ex.id }}/manual" style="display:inline"><button class="sec" title="Rücklagenkonto ohne Datei-Übergabe: als eine Überweisung mit Kennung ausführen">als Überweisung von Hand</button></form>{% endif %}
+    {% endif %}</td></tr>
+  {% else %}<tr><td colspan="7" class="muted">Noch keine Dateien erzeugt.</td></tr>{% endfor %}
+</table></div>
+
+</section>
+
+<section class="panel" data-panel="gutschriften">
+{% if refunds or is_super %}
 <form method="post" action="/admin/reserves/refunds/export" class="card" {% if bld.fints_submit is not false and (bld.reserve_iban or '')|replace(' ', '')|upper in fints %}data-confirm="Die Gutschrift wird sofort per FinTS bei der Bank eingereicht (Rücklagenkonto → Hauptkonto, danach pushTAN-Freigabe)."{% endif %}>
   <input type="hidden" name="building" value="{{ bld.id }}">
+  <h2>Bezahlte Rechnungen aus der Rücklage erstatten</h2>
   <p class="muted">Rechnungen, die vom <b>Hauptkonto</b> bezahlt wurden und zu einem Topf gehören („Rechnung kommt von“ beim
   Topf bzw. bei der Fixkosten-/Umlage-Position). Ausgewählte werden als <b>Sammelauftrag Gutschriften</b> (Rücklagenkonto →
   Hauptkonto) erzeugt. „Vermutlich erstattet“ = es gab um diese Zeit schon eine Auszahlung aus dem Topf – nicht vorausgewählt.</p>
@@ -310,14 +223,14 @@ z. B. „Trinkwasser“ oder „IPTV“ das Häkchen <b>„Rücklage bilden“</
     <div><label>Ausführungsdatum</label><input type="date" name="exec_date" value="{{ exec_date.isoformat() }}" min="{{ today.isoformat() }}"></div>
     <div><label>offen (ohne „vermutlich erstattet“)</label><div style="font-size:1.4rem;font-weight:700">{{ refunds_total|eur }}</div></div>
   </div>
-  <button {% if problems %}disabled{% endif %}>{{ '💶 Gutschrift als eine Überweisung vorbereiten' if bld.reserve_no_file else '📄 Sammelauftrag Gutschriften erzeugen' }}</button>
-  {% else %}<p class="muted">Keine offenen Rechnungen. Beim Topf „Rechnung kommt von“ eintragen (z. B. <code>MARKT HIRSCHAID &amp; zweck:GRUNDSTEUER</code>)
-  und den Kontoauszug des Hauptkontos unter <a href="/admin/finanzen">Finanzen</a> einlesen.</p>{% endif %}
+  <button {% if problems %}disabled{% endif %}>{{ 'Aufs Hauptkonto holen' if direkt_out else ('Eine Überweisung vorbereiten' if bld.reserve_no_file else 'SEPA-Datei erzeugen') }}</button>
+  {% else %}<p class="muted">Keine offenen Rechnungen. Beim Topf „Rechnung kommt von“ eintragen (z. B. <code>GEMEINDE MUSTERSTADT &amp; zweck:GRUNDSTEUER</code>)
+  – bezahlte Rechnungen erscheinen dann nach dem nächsten Bankabruf hier.</p>{% endif %}
 </form>
 {% endif %}
 
 <div class="card" id="auszahlung">
-  <h2 style="margin-top:0">💶 Einzelne Gutschrift aufs Hauptkonto</h2>
+  <h2 style="margin-top:0">Einzelnen Betrag aufs Hauptkonto holen</h2>
   <p class="muted">Z. B. Wasserabrechnung ist da: Position wählen, Betrag eintragen → SEPA-Gutschrift vom Rücklagenkonto aufs
   Hauptkonto. Nach Ausführung im Online-Banking unten bestätigen.</p>
   <form method="post" action="/admin/reserves/entry">
@@ -347,39 +260,60 @@ z. B. „Trinkwasser“ oder „IPTV“ das Häkchen <b>„Rücklage bilden“</
   </form></details>
 </div>
 
-<h2>SEPA-Dateien</h2>
-<div class="card scroll"><table>
-  <tr><th>Erstellt</th><th>Art</th><th>Ausführung</th><th class="r">Anzahl</th><th class="r">Summe</th><th>Datei</th><th>Status</th></tr>
-  {% for ex in exports %}
-  <tr><td>{{ ex.created_at.strftime('%d.%m.%Y %H:%M') }}{% if ex.created_by %} <span class="muted">· {{ ex.created_by }}</span>{% endif %}</td>
-    <td>{{ 'Zuführung' if ex.kind == 'in' else 'Auszahlung' }}</td>
-    <td>{{ ex.exec_date.strftime('%d.%m.%Y') if ex.exec_date else '' }}</td>
-    <td class="r">{{ ex.count }}</td><td class="r">{{ ex.total|eur }}</td>
-    <td>{% if ex.manual %}<a href="?building={{ bld.id }}&dl={{ ex.id }}">💶 Überweisung von Hand · {{ ex.token }}</a><br><span class="muted" style="font-size:12px">{{ ex.manual_purpose }}</span>
-      {% else %}<a href="/admin/reserves/export/{{ ex.id }}.xml">⬇ {{ ex.filename }}</a>{% endif %}</td>
-    <td style="min-width:220px">
-    {% if ex.status == 'done' %}
-      <span class="badge" style="background:#dcfce7;color:#166534">✓ ausgeführt</span>
-      <span class="muted" style="font-size:12px">{{ ex.confirmed_at.strftime('%d.%m.%Y') if ex.confirmed_at }}{% if ex.confirmed_by %} · {{ ex.confirmed_by }}{% endif %}</span>
-      <form method="post" action="/admin/reserves/export/{{ ex.id }}/confirm" style="display:inline" onsubmit="return confirm('Bestätigung zurücknehmen?')"><input type="hidden" name="undo" value="1"><button class="sec">zurücknehmen</button></form>
-    {% else %}
-      <span class="badge" style="background:#fef3c7;color:#92400e">⏳ wartet auf Ausführung</span>
-      {% set debtor_iban = (bld.account_iban if ex.kind == 'in' else bld.reserve_iban)|replace(' ', '')|upper %}
-      {% if debtor_iban in fints %}<form method="post" action="/admin/bank/export/{{ ex.id }}" style="display:flex;gap:6px;align-items:center;margin-top:4px" data-confirm="{{ ex.count }} Überweisung(en) über {{ ex.total|eur }} werden per FinTS bei der Bank eingereicht.">
-        <input type="hidden" name="back" value="/admin/reserves?building={{ bld.id }}">
-        {% if not fints[debtor_iban] %}<input type="password" name="pin" placeholder="Bank-PIN" autocomplete="off" required style="max-width:9rem">{% endif %}
-        <button>🏦 Per FinTS einreichen</button>{% if ex.exec_date and ex.exec_date > today and not ex.manual %}<button class="sec" name="now" value="1">sofort</button>{% endif %}</form>{% endif %}
-      <form method="post" action="/admin/reserves/export/{{ ex.id }}/confirm" style="display:flex;gap:6px;align-items:center;margin-top:4px">
-        <input type="date" name="executed_on" value="{{ (ex.exec_date or today).isoformat() }}" style="width:auto" aria-label="ausgeführt am">
-        <button>✓ Ausgeführt</button></form>
-      <form method="post" action="/admin/reserves/export/{{ ex.id }}/delete" style="display:inline" onsubmit="return confirm('Datei verwerfen? Nur wenn sie NICHT ausgeführt wurde – die Posten sind danach wieder offen.')"><button class="sec">Verwerfen</button></form>
-      {% if ex.kind == 'out' and not ex.manual %}<form method="post" action="/admin/reserves/export/{{ ex.id }}/manual" style="display:inline"><button class="sec" title="Rücklagenkonto ohne Datei-Übergabe: als eine Überweisung mit Kennung ausführen">💶 als Überweisung von Hand</button></form>{% endif %}
-    {% endif %}</td></tr>
-  {% else %}<tr><td colspan="7" class="muted">Noch keine Dateien erzeugt.</td></tr>{% endfor %}
-</table></div>
+</section>
 
-<h2 id="abgleich">Kontoabgleich</h2>
+{% if is_super %}<section class="panel" data-panel="selbstkredit">
 <div class="card">
+  <h2>Selbstkredit aus den Rücklagen</h2>
+  <p class="muted">Kurzfristig Geld aus den freien Rücklagen aufs Hauptkonto leihen und in höchstens {{ loan_max }} Monatsraten
+  über den monatlichen Sammelauftrag zurückzahlen. Erlaubt nur, wenn das Geld frei ist (Freies Vermögen bzw. nicht zugeordnet,
+  abzüglich laufender Selbstkredite) und die Rate in den durchschnittlichen Monatsüberschuss des Hauptkontos passt.</p>
+  <div class="finding-values" style="margin-bottom:8px">
+    <span>frei verfügbar: <b>{{ loan_info.available|eur }}</b></span>
+    <span>Monatsüberschuss Ø 3 Monate: <b>{{ loan_info.surplus|eur if loan_info.surplus is not none else 'nicht prüfbar' }}</b></span>
+    {% if loan_info.other_rates %}<span>laufende Raten: <b>{{ loan_info.other_rates|eur }}</b>/Monat</span>{% endif %}
+  </div>
+  {% if is_super %}
+  <form method="post" action="/admin/reserves/loan" class="grid" data-confirm="Selbstkredit: Der Betrag wird vom Rücklagenkonto aufs Hauptkonto ausgezahlt (per FinTS), die Raten laufen ab nächstem Monat im Sammelauftrag.">
+    <input type="hidden" name="building" value="{{ bld.id }}">
+    <div><label>Wofür</label><input type="text" name="name" maxlength="40" placeholder="z. B. Überbrückung Dezember"></div>
+    <div><label>Betrag (€)</label><input type="text" name="amount" inputmode="decimal" id="ln-amount" required></div>
+    <div><label>Laufzeit</label><select name="months" id="ln-months">{% for m in range(1, loan_max + 1) %}<option value="{{ m }}" {% if m == 3 %}selected{% endif %}>{{ m }} Monat{{ 'e' if m > 1 }}</option>{% endfor %}</select></div>
+    <div><label>&nbsp;</label><button {% if loan_info.available <= 0 %}disabled{% endif %}>Leihen &amp; auszahlen</button>
+      <div class="muted" id="ln-rate" style="font-size:.9rem"></div></div>
+  </form>
+  <script>
+  (() => { const a = document.getElementById('ln-amount'), m = document.getElementById('ln-months'), o = document.getElementById('ln-rate');
+    const surplus = {{ loan_info.surplus if loan_info.surplus is not none else 'null' }}, other = {{ loan_info.other_rates }};
+    const f = () => { const v = parseFloat((a.value || '').replace(/\./g, '').replace(',', '.')) || 0, n = +m.value;
+      if (!v) { o.textContent = ''; return; }
+      const r = Math.round(v / n * 100) / 100; o.textContent = n + ' × ' + r.toLocaleString('de-DE', {minimumFractionDigits: 2}) + ' €' +
+        (surplus !== null && r + other > surplus ? ' – passt nicht in den Monatsüberschuss' : ''); };
+    a.addEventListener('input', f); m.addEventListener('change', f); })();
+  </script>
+  {% endif %}
+  {% if loans %}
+  <div class="scroll" style="margin-top:10px"><table>
+    <tr><th>Selbstkredit</th><th class="r">Betrag</th><th>Raten</th><th class="r">getilgt</th><th class="r">offen</th><th>Status</th><th></th></tr>
+    {% for ln, st in loans %}
+    <tr><td>{{ ln.name }}<br><span class="muted" style="font-size:.85rem">{{ ln.created_at.strftime('%d.%m.%Y') }}</span></td>
+      <td class="r">{{ ln.amount|eur }}</td>
+      <td>{{ st.rates|length }} × {{ st.rates[0]|eur }} ab {{ ln.start[5:] }}/{{ ln.start[:4] }}</td>
+      <td class="r">{{ st.repaid|eur }}<span class="bar"><i style="width:{{ ((st.repaid / ln.amount * 100) if ln.amount else 0)|round|int }}%"></i></span></td>
+      <td class="r">{{ st.open|eur if st.paid_out else ln.amount|eur }}</td>
+      <td>{{ {'offen': 'wird ausgezahlt', 'laufend': 'läuft', 'getilgt': '✓ getilgt'}.get(ln.status, ln.status) }}</td>
+      <td>{% if ln.status != 'getilgt' and not st.repaid %}<form method="post" action="/admin/reserves/loan/{{ ln.id }}/cancel" onsubmit="return confirm('Selbstkredit verwerfen? Nur wenn die Auszahlung NICHT ausgeführt wurde.')"><button class="sec small">verwerfen</button></form>{% endif %}</td></tr>
+    {% endfor %}
+  </table></div>
+  {% endif %}
+</div>
+
+</section>{% endif %}
+
+<section class="panel" data-panel="abgleich">
+<div class="card">
+  <h2>Kontoabgleich</h2>
+  <details class="f-explain"{% if not bank_refresh and not lines %} open{% endif %}><summary class="muted">Kontoauszug als Datei einlesen{% if bank_refresh %} (nur ohne Bankabruf nötig){% endif %}</summary>
   <p class="muted">Kontoauszug von <b>Hauptkonto</b> oder <b>Rücklagenkonto</b> hochladen – im Online-Banking unter Umsätze
   exportieren als <b>XML (CAMT V8 – gebuchte Umsätze)</b> (auch ZIP oder CSV). Das Konto wird an der IBAN erkannt. Die App
   sucht zu jedem Umsatz die passende Überweisung; du bestätigst den Vorschlag oder wählst eine andere Buchung.
@@ -389,7 +323,8 @@ z. B. „Trinkwasser“ oder „IPTV“ das Häkchen <b>„Rücklage bilden“</
     <input type="file" name="file" accept=".xml,.zip,.csv,application/xml,text/xml,text/csv,application/zip" required style="max-width:100%">
     <label style="margin:0">ab <input type="date" name="since" style="width:auto;display:inline-block" title="leer = alle Umsätze der Datei"></label>
     <button {% if problems %}disabled title="Erst Konten eintragen"{% endif %}>Kontoauszug einlesen</button>
-  </form>
+  </form></details>
+  {% if not lines %}<p class="f-ok">Alle Umsätze sind zugeordnet.</p>{% endif %}
 
   {% if detected %}
   <h3>Erkannte Daueraufträge ({{ detected|length }})</h3>
@@ -461,8 +396,10 @@ z. B. „Trinkwasser“ oder „IPTV“ das Häkchen <b>„Rücklage bilden“</
   {% endif %}
 </div>
 
-<h2 id="buchungen">Buchungen</h2>
-<div class="card scroll"><table>
+</section>
+
+<section class="panel" data-panel="buchungen">
+<div class="card scroll"><h2>Buchungen in den Töpfen</h2><table>
   <tr><th>Datum</th><th>Art</th><th>Position</th><th>Partei</th><th class="r">Betrag</th><th>Verwendungszweck / Notiz</th><th></th></tr>
   {% for e in entries %}
   <tr><td>{{ e.booking_date.strftime('%d.%m.%Y') if e.booking_date else '' }}</td><td>{{ kinds.get(e.kind, e.kind) }}</td>
@@ -476,8 +413,11 @@ z. B. „Trinkwasser“ oder „IPTV“ das Häkchen <b>„Rücklage bilden“</
       {% if not e.export_id and not e.bank_line_id %}<form method="post" action="/admin/reserves/entry/{{ e.id }}/delete" style="display:inline" onsubmit="return confirm('Buchung löschen?')"><button class="sec">Löschen</button></form>{% endif %}</td></tr>
   {% else %}<tr><td colspan="7" class="muted">Noch keine Buchungen.</td></tr>{% endfor %}
 </table></div>
-{% if not problems %}<details class="card" id="konten" {% if problems %}open{% endif %}>
-  <summary><b>🏦 Konten</b> <span class="muted">Hauptkonto {{ fmt_iban(bld.account_iban) or "–" }} → Rücklagenkonto {{ fmt_iban(bld.reserve_iban) or "–" }}</span></summary>
+</section>
+
+<section class="panel" data-panel="konten">
+<div class="card">
+  <h2>Konten &amp; Monatslauf</h2>
   <p class="muted">Kontoinhaber genau so eintragen, wie er bei der Bank geführt wird – die Bank prüft beim Hochladen, ob
   Name und IBAN zusammenpassen (Empfängerprüfung).</p>
   <form method="post" action="/admin/reserves/accounts">
@@ -502,7 +442,7 @@ z. B. „Trinkwasser“ oder „IPTV“ das Häkchen <b>„Rücklage bilden“</
     <div class="check"><input type="checkbox" name="reserve_owner" id="rl-own" {% if bld.reserve_owner %}checked{% endif %}><label for="rl-own" style="margin:0">Anteil des Eigentümers ebenfalls zurücklegen (Verwendungszweck „EIGENTUEMER …“)</label></div>
     <div class="check"><input type="checkbox" name="reserve_no_file" id="rl-nofile" {% if bld.reserve_no_file %}checked{% endif %}><label for="rl-nofile" style="margin:0">Rücklagenkonto ohne Datei-Übergabe (Sparkonto): Gutschriften als <b>eine Überweisung von Hand</b> statt XML-Datei</label></div>
     {% if fints %}<input type="hidden" name="fints_form" value="1">
-    <div class="check"><input type="checkbox" name="fints_submit" id="rl-fints-b" {% if bld.fints_submit is not false %}checked{% endif %}><label for="rl-fints-b" style="margin:0">🏦 Neue Aufträge (Sammelauftrag, Gutschriften, Monatslauf) <b>sofort per FinTS einreichen</b> – nur noch per pushTAN freigeben</label></div>{% endif %}
+    <div class="check"><input type="checkbox" name="fints_submit" id="rl-fints-b" {% if bld.fints_submit is not false %}checked{% endif %}><label for="rl-fints-b" style="margin:0">Neue Aufträge (Sammelauftrag, Gutschriften, Monatslauf) <b>sofort per FinTS einreichen</b> – nur noch per pushTAN freigeben</label></div>{% endif %}
     <h3>Monatlicher Sammelauftrag per E-Mail</h3>
     <div class="check"><input type="checkbox" name="sepa_mail" id="rl-mail" {% if bld.sepa_mail %}checked{% endif %}><label for="rl-mail" style="margin:0">jeden Monat die SEPA-Datei (XML) für den Folgemonat per E-Mail schicken</label></div>
     <div class="grid">
@@ -515,9 +455,10 @@ z. B. „Trinkwasser“ oder „IPTV“ das Häkchen <b>„Rücklage bilden“</
   </form>
   <form method="post" action="/admin/reserves/monthly/send" style="margin-top:8px" onsubmit="return confirm('Sammelauftrag für den kommenden Monat jetzt erzeugen und per E-Mail senden?')">
     <input type="hidden" name="building" value="{{ bld.id }}">
-    <button class="sec">📧 Sammelauftrag für den kommenden Monat jetzt senden</button>
+    <button class="sec">Sammelauftrag für den kommenden Monat jetzt senden</button>
   </form>
-</details>{% endif %}
+</div>
+</section>
 <script>
 function rlPrefill() {
   const sel = document.getElementById('rl-ref'), amt = document.getElementById('rl-amount');

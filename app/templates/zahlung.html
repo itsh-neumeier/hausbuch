@@ -1,21 +1,69 @@
 {% extends "base.html" %}
-{% block title %}Zahlungsverkehr{% endblock %}
+{% from "_icons.html" import icon %}
+{% block title %}Zahlungen{% endblock %}
 {% block content %}
-<h1>Zahlungsverkehr</h1>
-{% include "_fin_nav.html" %}
+{% set fin_title = 'Zahlungen' %}
+{% include "_fin_head.html" %}
 {% if not own %}
-<div class="warn">Für Überweisungen und das Einreichen von Aufträgen zuerst unter <a href="/admin/bank">Bankzugang</a> verbinden.</div>
+<div class="warn">Für Überweisungen zuerst die <a href="/admin/bank">Bank verbinden</a>.</div>
 {% endif %}
+{% set ext = own|selectattr('ext')|list %}{% set um = own|selectattr('um')|list %}
 
-{% include "_transfer_form.html" %}
+<nav class="f-seg f-panelnav" data-panels>
+  <a href="#ueberweisung" class="{{ 'on' if own }}">Überweisung</a><a href="#uebertrag">Umbuchung</a><a href="#auftraege" class="{{ 'on' if not own }}">Aufträge{% if exports %}<em>{{ exports|length }}</em>{% endif %}</a>
+</nav>
 
-{% include "_orders.html" %}
+{% macro src(list, id) %}<label for="{{ id }}">Von Konto</label><select name="from" id="{{ id }}" required data-from>
+  {% for x in list %}<option value="{{ x.iban }}" data-pin="{{ '1' if x.pin }}" data-name="{{ x.name }}" {% if pre.von == x.iban %}selected{% endif %}>{{ x.name }}{% if x.balance is defined %} · {{ x.balance|eur }}{% endif %} · {{ fmt_iban(x.iban)[-7:] }}</option>{% endfor %}</select>{% endmacro %}
+{% macro tail(pid, zweck='') %}
+  <label for="z-{{ pid }}">Verwendungszweck</label><input type="text" name="purpose" id="z-{{ pid }}" maxlength="140" value="{{ zweck }}">
+  <label for="d-{{ pid }}">Ausführen am</label><input type="date" name="exec_date" id="d-{{ pid }}" min="{{ today.isoformat() }}"><p class="hint muted">Leer lassen für sofort.</p>
+  <div data-pinbox hidden><label for="p-{{ pid }}">Bank-PIN</label><input type="password" name="pin" id="p-{{ pid }}" autocomplete="off"></div>
+{% endmacro %}
 
-{% if log %}
-<h2>Zuletzt eingereicht</h2>
-<div class="card">
-  {% for e in log %}<div class="mini-line"><span class="muted" style="font-size:.85rem">{{ e.t }}</span>
-    <span class="who" {% if e.e %}style="color:var(--danger)"{% endif %}>{{ e.m }}</span><span class="muted">{{ e.bank }}</span></div>{% endfor %}
-</div>
-{% endif %}
+<section class="panel{{ ' on' if own }}" data-panel="ueberweisung">
+  {% if ext %}
+  <div class="f-dash">
+  <form method="post" action="/admin/bank/transfer" class="card f-main f-pay" data-pay data-confirm="Die Überweisung wird bei der Bank eingereicht.">
+    <h2>Überweisung</h2>
+    {{ src(ext, 'von-ue') }}
+    <input type="hidden" name="to" value="other">
+    <label for="rc-name">Empfänger</label><input type="text" name="to_name" id="rc-name" maxlength="70" required autocomplete="off" list="rc-list" value="{{ pre.name }}">
+    <datalist id="rc-list">{% for r in recipients %}<option value="{{ r.name }}">{{ fmt_iban(r.iban) }}</option>{% endfor %}</datalist>
+    <label for="rc-iban">IBAN</label><input type="text" name="to_iban" id="rc-iban" required autocomplete="off" value="{{ fmt_iban(pre.iban) if pre.iban else '' }}">
+    <label for="b-ue">Betrag in €</label><input type="text" name="amount" id="b-ue" inputmode="decimal" required class="f-amount" placeholder="0,00" value="{{ pre.betrag }}">
+    {{ tail('ue', pre.zweck) }}
+    <details><summary class="muted">BIC angeben (nur Ausland)</summary><input type="text" name="to_bic" maxlength="11" aria-label="BIC"></details>
+    <button>Weiter zur Freigabe</button>
+  </form>
+  <aside class="f-side card">
+    <h2>Letzte Empfänger</h2>
+    {% for r in recipients[:8] %}<button type="button" class="f-item f-rcpt" data-name="{{ r.name }}" data-iban="{{ fmt_iban(r.iban) }}"><span><b>{{ r.name }}</b><span class="muted">{{ fmt_iban(r.iban) }}</span></span>{{ icon('chevron', 18) }}</button>
+    {% else %}<p class="muted">Empfänger bisheriger Überweisungen erscheinen hier zum Auswählen.</p>{% endfor %}
+  </aside>
+  </div>
+  {% elif own %}<div class="card"><p class="muted">Laut Bank erlaubt keines deiner Konten Überweisungen per FinTS.</p></div>{% endif %}
+</section>
+
+<section class="panel" data-panel="uebertrag">
+  {% if um %}
+  <form method="post" action="/admin/bank/transfer" class="card f-pay" data-pay data-confirm="Die Umbuchung wird bei der Bank eingereicht.">
+    <h2>Umbuchung zwischen eigenen Konten</h2>
+    {{ src(um, 'von-um') }}
+    <label for="an-um">Auf Konto</label><select name="to" id="an-um" data-to>
+      {% for x in own %}<option value="{{ x.iban }}" data-name="{{ x.name }}">{{ x.name }}{% if x.balance is defined %} · {{ x.balance|eur }}{% endif %} · {{ fmt_iban(x.iban)[-7:] }}</option>{% endfor %}</select>
+    <label for="b-um">Betrag in €</label><input type="text" name="amount" id="b-um" inputmode="decimal" required class="f-amount" placeholder="0,00">
+    {{ tail('um') }}
+    <button>Weiter zur Freigabe</button>
+  </form>
+  {% elif own %}<div class="card"><p class="muted">Laut Bank erlaubt keines deiner Konten Umbuchungen per FinTS.</p></div>{% endif %}
+</section>
+
+<section class="panel{{ ' on' if not own }}" data-panel="auftraege">
+  <div class="card scroll">{% include "_orders.html" %}</div>
+  {% if log %}
+  <div class="card"><h2>Zuletzt eingereicht</h2>
+    {% for e in log %}<div class="f-kv"><span><span class="muted">{{ e.t }}</span> <span class="{{ 'neg' if e.e }}">{{ e.m }}</span></span></div>{% endfor %}</div>
+  {% endif %}
+</section>
 {% endblock %}

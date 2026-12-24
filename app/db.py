@@ -675,6 +675,7 @@ SETTING_DEFAULTS = {
     "openai_model": "",
     "openai_models": "",  # Modelle des Zugangs (beim Schlüsseltest abgerufen)
     "audit_monthly": "",
+    "acct_backfill": "",  # ältere Umsätze einmalig in die Kontoumsätze übernommen
     "fin_ai_suggestions": "",  # letzte KI-Vorschläge zur Kategorisierung (JSON)  # Kassenprüfung einmal im Monat automatisch  # FinTS-Produktregistrierung (Deutsche Kreditwirtschaft) – nicht ins Repo!
     "totp_admins": "1",  # Verwalter müssen die Zwei-Faktor-Anmeldung einrichten  # Hauptkonto für die Finanzplanung (leer = Hauptkonto des ersten Gebäudes)
     "fin_period": "monat",  # monat (Kalendermonat) | gehalt (vom letzten Gehaltseingang bis zum nächsten)

@@ -1,13 +1,16 @@
 {% extends "base.html" %}
 {% block title %}Lernspeicher{% endblock %}
 {% block content %}
-<h1>🧠 Kategorien: Lernspeicher &amp; KI</h1>
-{% include "_fin_nav.html" %}
+{% set fin_title = 'Einstellungen' %}
+{% include "_fin_head.html" %}
+<nav class="f-seg f-panelnav" data-panels>
+  <a href="#vorschlaege" class="on">Vorschläge{% if groups %}<em>{{ groups|length }}</em>{% endif %}</a><a href="#ki">KI</a><a href="#kategorien">Kategorien &amp; Regeln</a><a href="#speicher">Gemerkte Empfänger</a>
+</nav>
+<section class="panel on" data-panel="vorschlaege">
 <p class="muted">Das Lernmodell lernt aus allen bereits kategorisierten Umsätzen ({{ trained }} Umsätze, {{ ncat }} Kategorien) und
-schlägt für offene Umsätze eine Kategorie vor. Was du übernimmst, landet im <b>Lernspeicher</b> und gilt danach automatisch für
+schlägt für offene Umsätze eine Kategorie vor. Was du übernimmst, landet im Lernspeicher und gilt danach automatisch für
 alle – auch künftigen – Umsätze dieses Empfängers (Regeln der Kategorien haben Vorrang).</p>
 
-<h2>Vorschläge des Lernmodells</h2>
 {% if groups %}
 <form method="post" action="/admin/finanzen/lernen/sure" style="margin-bottom:8px">
   <button class="sec">Alle sicheren (≥ {{ (threshold * 100)|int }} %) übernehmen</button></form>
@@ -29,13 +32,15 @@ alle – auch künftigen – Umsätze dieses Empfängers (Regeln der Kategorien 
 </form>
 {% else %}<p class="muted">Keine offenen Vorschläge – entweder ist alles kategorisiert oder das Modell braucht noch mehr Beispiele.</p>{% endif %}
 
-<h2 id="ki">KI-Kategorisierung (OpenAI)</h2>
+</section>
+<section class="panel" data-panel="ki">
 <div class="card">
-  <p class="muted" style="margin-top:0">Für Empfänger, die das Lernmodell nicht sicher kennt. An die KI gehen <b>nur Händler-/Firmennamen</b>
+  <h2>Kategorien von der KI vorschlagen lassen</h2>
+  <p class="muted">Für Empfänger, die das Lernmodell nicht sicher kennt. An die KI gehen <b>nur Händler-/Firmennamen</b>
   (ohne Nummern) und die Kategorienamen – keine Beträge, keine Daten, keine IBAN, keine Verwendungszwecke. Empfänger, die
   wie Personen aussehen, werden nicht gesendet.</p>
   <form method="post" action="/admin/finanzen/lernen/ki" class="inline-actions" onsubmit="this.querySelector('button').disabled=true">
-    <button>🤖 KI-Vorschläge holen</button>
+    <button>KI-Vorschläge holen</button>
     <a class="btn sec" href="/admin/finanzen/lernen?show=vorschau#ki">Was geht raus?</a>
   </form>
   {% if preview %}
@@ -60,16 +65,40 @@ alle – auch künftigen – Umsätze dieses Empfängers (Regeln der Kategorien 
   {% endif %}
 </div>
 
-<h2 id="speicher">Lernspeicher ({{ memory|length }})</h2>
+</section>
+<section class="panel" data-panel="kategorien">
+<form method="post" action="/admin/finanzen/categories" class="card">
+  <h2>Kategorien &amp; Regeln</h2>
+  <p class="muted">Regeln: Wörter im Empfängernamen (Komma-getrennt), <code>zweck:…</code> für den Verwendungszweck, <code>iban:DE…</code> für ein
+  Konto, <code>*</code> als Platzhalter. Die längste passende Regel gewinnt; von Hand gesetzte Kategorien haben Vorrang.</p>
+  <div class="scroll"><table>
+    <tr><th>Name</th><th>Art</th><th class="r">Limit €/Monat</th><th>Regeln</th><th>löschen</th></tr>
+    {% for c in cats %}<tr>
+      <td><input type="text" name="name_{{ c.id }}" value="{{ c.name }}" style="min-width:150px;border-left:5px solid {{ c.color }}" aria-label="Name"></td>
+      <td><select name="kind_{{ c.id }}" aria-label="Art" style="min-width:130px">{% for k, v in kinds.items() %}<option value="{{ k }}" {% if c.kind == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></td>
+      <td><input type="text" name="budget_{{ c.id }}" inputmode="decimal" value="{{ c.budget|num(2) if c.budget else '' }}" style="width:100px" aria-label="Limit"></td>
+      <td><textarea name="rules_{{ c.id }}" rows="2" style="min-width:280px;min-height:0" aria-label="Regeln">{{ c.rules }}</textarea></td>
+      <td><input type="checkbox" name="delete_{{ c.id }}" aria-label="löschen"></td></tr>{% endfor %}
+    <tr><td><input type="text" name="new_name" placeholder="Neue Kategorie" aria-label="Neue Kategorie"></td>
+      <td><select name="new_kind" aria-label="Art">{% for k, v in kinds.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></td>
+      <td><input type="text" name="new_budget" inputmode="decimal" style="width:100px" aria-label="Limit"></td>
+      <td><textarea name="new_rules" rows="2" style="min-width:280px;min-height:0" placeholder="z. B. REWE, EDEKA" aria-label="Regeln"></textarea></td><td></td></tr>
+  </table></div>
+  <button>Speichern</button>
+</form>
+</section>
+<section class="panel" data-panel="speicher"><div class="card">
+<h2>Gemerkte Empfänger ({{ memory|length }})</h2>
 {% if memory %}
 <div class="scroll"><table>
   <tr><th>Empfänger</th><th>Kategorie</th><th>Quelle</th><th>seit</th><th></th></tr>
   {% for m in memory %}
   <tr><td>{{ m.label[:60] }}</td><td>{{ by_id[m.category_id].name if m.category_id in by_id else '–' }}</td>
-    <td>{{ {'manuell': '✋ von Hand', 'ki': '🤖 KI', 'lern': '🧠 Lernmodell'}.get(m.source, m.source) }}{% if m.confidence < 1 %} ({{ (m.confidence * 100)|round|int }} %){% endif %}</td>
+    <td>{{ {'manuell': 'von Hand', 'ki': 'KI', 'lern': 'Lernmodell'}.get(m.source, m.source) }}{% if m.confidence < 1 %} ({{ (m.confidence * 100)|round|int }} %){% endif %}</td>
     <td>{{ m.created_at.strftime('%d.%m.%Y') }}</td>
     <td><form method="post" action="/admin/finanzen/lernen/forget/{{ m.id }}"><button class="sec small">vergessen</button></form></td></tr>
   {% endfor %}
 </table></div>
 {% else %}<p class="muted">Noch leer.</p>{% endif %}
+</div></section>
 {% endblock %}

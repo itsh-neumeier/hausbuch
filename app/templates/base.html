@@ -16,6 +16,7 @@
 <meta name="application-name" content="{{ brand_name }}">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="stylesheet" href="/static/style.css?v={{ app_version }}">
+<script>document.documentElement.classList.add("js")</script>
 </head>
 <body>
 {% set me = request.state.user if request.state is defined else none %}
@@ -46,13 +47,12 @@
   </div></details>
   <details class="nav-group{{ ' active' if in_fin }}"><summary>💶 Finanzen</summary><div class="nav-menu">
     {% if is_super_nav %}{{ nav_link('/admin/finanzen', 'Übersicht', true) }}
-    {{ nav_link('/admin/finanzen/konto', 'Umsätze') }}
-    {{ nav_link('/admin/finanzen/zahlung', 'Zahlungsverkehr') }}
-    {{ nav_link('/admin/finanzen/budget', 'Budget & Spielraum') }}{% endif %}
-    {{ nav_link('/admin/reserves', 'Rücklagen & Sammelaufträge') }}
-    {% if is_super_nav %}{{ nav_link('/admin/finanzen/lernen', 'Kategorien & Lernen') }}
-    {{ nav_link('/admin/pruefung', 'Kassenprüfung (KI)') }}
-    {{ nav_link('/admin/bank', 'Bankzugang (FinTS)') }}{% endif %}
+    {{ nav_link('/admin/finanzen/umsaetze', 'Umsätze') }}
+    {{ nav_link('/admin/finanzen/zahlung', 'Zahlungen') }}{% endif %}
+    {{ nav_link('/admin/reserves', 'Rücklagen') }}
+    {% if is_super_nav %}{{ nav_link('/admin/finanzen/budget', 'Budget') }}
+    {{ nav_link('/admin/pruefung', 'Kassenprüfung') }}
+    {{ nav_link('/admin/bank', 'Einstellungen') }}{% endif %}
   </div></details>
   {% if is_super_nav %}
   <details class="nav-group{{ ' active' if in_sys }}"><summary>⚙️ System</summary><div class="nav-menu">
@@ -63,7 +63,7 @@
   </div></details>
   {% endif %}
   <span class="nav-sep" aria-hidden="true"></span>
-  <a href="/" class="switch-link" title="Ansicht für Mieter">🏠 Mein Zuhause</a>
+  <a href="/{{ '?vorschau=1' if request.state.area == 'admin' }}" class="switch-link" title="Ansicht für Mieter">🏠 Mein Zuhause</a>
   {% else %}
   <a href="/">Übersicht</a>
   {% if is_admin_user %}<a href="/admin" class="switch-link">⚙️ Verwaltung</a>{% endif %}

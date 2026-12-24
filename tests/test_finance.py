@@ -4,7 +4,7 @@ from datetime import date
 from fastapi.testclient import TestClient
 
 from app import finance
-from app.db import Building, FinCategory, FinTxn, SessionLocal
+from app.db import Building, FinCategory, FinTxn, SessionLocal, save_settings
 from app.main import app
 from tests.test_reserves import GIRO, RESERVE, camt
 
@@ -84,8 +84,8 @@ def test_spielraum_budgets_recurring_and_rules():
         with SessionLocal() as s:
             assert finance.budget_alerts(s, date(2026, 11, 12)) == 1  # jetzt überschritten
         c.post(f"/admin/finanzen/budget/{leb_id}", data={"budget": "200"})
-        page = c.get("/admin/finanzen/budget?show=offen").text
-        assert "Kiosk Ecke" in page and "Spielraum bis" in page  # Zeitraum hängt vom heutigen Datum ab
+        assert "Spielraum bis" in c.get("/admin/finanzen/budget").text
+        assert "Kiosk Ecke" in c.get("/admin/finanzen/umsaetze?art=offen&tage=0").text
         r = c.post(f"/admin/finanzen/txn/{kid}", data={"category": leb_id, "remember": "1"})
         assert "Regel „KIOSK ECKE“ gemerkt" in r.text
         with SessionLocal() as s:
@@ -115,9 +115,9 @@ def test_refunds_cut_and_monthly_collective_orders():
     from tests.test_reserves import NS
 
     main = [tx("2026-10-01", -50.0, "Timo Muster", "RUECKBILDUNG GRUNDSTEUER MUSTERSTR ZYKLUS P.Q.", other=RESERVE),
-            tx("2026-08-17", -147.99, "MARKT HIRSCHAID", "GRUNDSTEUER FINANZADRESSE 19379 - 1"),
-            tx("2026-11-16", -147.99, "MARKT HIRSCHAID", "GRUNDSTEUER FINANZADRESSE 19379 - 1"),
-            tx("2026-11-20", -12.00, "MARKT HIRSCHAID", "Debitk. Wertstoffhof")]
+            tx("2026-08-17", -147.99, "GEMEINDE MUSTERSTADT", "GRUNDSTEUER FINANZADRESSE 19379 - 1"),
+            tx("2026-11-16", -147.99, "GEMEINDE MUSTERSTADT", "GRUNDSTEUER FINANZADRESSE 19379 - 1"),
+            tx("2026-11-20", -12.00, "GEMEINDE MUSTERSTADT", "Debitk. Wertstoffhof")]
     res = [tx("2026-08-17", -147.00, "Timo Muster", "GUTSCHRIFT GRUNDSTEUER RUECKBILDUNG", other=GIRO)]
     with TestClient(app) as c:
         c.post("/admin/settings", data={"vat_rate": "19"})
@@ -139,16 +139,16 @@ def test_refunds_cut_and_monthly_collective_orders():
         c.post("/admin/reserves/plan", data={"building": bid, "id": pid, "name": "Grundsteuer", "label": "GRUNDSTEUER",
                                              "annual_amount": "591,96", "interval": "1", "start": "2026-01",
                                              "category": "immobilie", "funding": "dauerauftrag", "standing_order": "50",
-                                             "payee_rules": "MARKT HIRSCHAID & zweck:GRUNDSTEUER", "active": "1"})
+                                             "payee_rules": "GEMEINDE MUSTERSTADT & zweck:GRUNDSTEUER", "active": "1"})
         with SessionLocal() as s:
             rows = reserves.open_refunds(s, s.get(Building, bid))
             assert [(r["amount"], r["bill"], bool(r["probable"])) for r in rows] == [(0.0, 147.99, True), (147.99, 147.99, False)]
             open_bill = rows[1]["txn"].id
-            assert rows[1]["purpose"] == ("GUTSCHRIFT RUECKLAGE GRUNDSTEUER GID: 134 RECHNUNG MARKT HIRSCHAID "
+            assert rows[1]["purpose"] == ("GUTSCHRIFT RUECKLAGE GRUNDSTEUER GID: 134 RECHNUNG GEMEINDE MUSTERSTADT "
                                           "16.11.2026 147,99 EUR")
             done_bill = rows[0]["txn"].id
         page = c.get("/admin/reserves").text
-        assert "Offene Gutschriften" in page and "vermutlich erstattet am 17.08.2026" in page and "Wertstoffhof" not in page
+        assert "Bezahlte Rechnungen aus der Rücklage erstatten" in page and "vermutlich erstattet am 17.08.2026" in page and "Wertstoffhof" not in page
         c.post(f"/admin/reserves/refunds/{done_bill}", data={"building": bid, "action": "done"})
         r = c.post("/admin/reserves/refunds/export", data={"building": bid, "bills": [open_bill]})
         assert "Sammelauftrag Gutschriften erzeugt: 1 Überweisung(en), 147,99 €" in r.text
@@ -202,7 +202,7 @@ def test_protected_manual_pot_is_never_touched():
             assert p.funding == "manuell" and p.start == "2026-01"
             assert not reserves.plan_pending(s, bld, today=date(2026, 12, 3))  # keine Zuführung
             assert not reserves.open_refunds(s, bld)  # keine Gutschrift
-        assert "🔒 Manuell" in c.get("/admin/reserves").text
+        assert ">geschützt<" in c.get("/admin/reserves").text
 
 
 def test_monthly_collective_order_mail(monkeypatch):
@@ -295,7 +295,7 @@ def test_manual_transfer_with_token_for_savings_account():
     from app import reserves
     from app.db import BankLine, ReservePlan, SepaExport
 
-    main = [tx("2026-11-16", -147.99, "MARKT HIRSCHAID", "GRUNDSTEUER FINANZADRESSE 19379 - 1"),
+    main = [tx("2026-11-16", -147.99, "GEMEINDE MUSTERSTADT", "GRUNDSTEUER FINANZADRESSE 19379 - 1"),
             tx("2026-11-17", -36.00, "PayPal", "Cookidoo Vorwerk")]
     with TestClient(app) as c:
         c.post("/admin/settings", data={"vat_rate": "19"})
@@ -304,7 +304,7 @@ def test_manual_transfer_with_token_for_savings_account():
             bid, b.code = b.id, "GID-01"
             s.add(ReservePlan(building_id=bid, name="Immobilie · Grundsteuer", label="GRUNDSTEUER", annual_amount=600,
                               start="2026-01", funding="sepa", category="immobilie", active=True,
-                              payee_rules="MARKT HIRSCHAID & zweck:GRUNDSTEUER"))
+                              payee_rules="GEMEINDE MUSTERSTADT & zweck:GRUNDSTEUER"))
             s.add(ReservePlan(building_id=bid, name="Abo · Cookidoo", label="COOKIDOO", annual_amount=36, start="2026-01",
                               funding="sepa", category="privat", active=True, payee_rules="zweck:COOKIDOO"))
             s.commit()
@@ -357,3 +357,53 @@ def test_delete_pot_with_zero_balance_archives_history():
             assert s.query(ReserveEntry).filter(ReserveEntry.ref == reserves.ARCHIVE).count() == 2
             names = {r["name"] for r in reserves.balances(s, s.get(Building, bid))}
             assert names == {"Abo · Office 365"}  # Archiv (Summe 0) unsichtbar
+
+
+def test_transactions_view_filters_transfers_and_backfill():
+    from app import konten
+    from app.db import AccountTxn, BankAccess, FinTxn
+
+    giro, spar, shop = "DE89370400440532013000", "DE02120300000000202051", "DE12500105170648489890"
+    d = date.today()
+    with TestClient(app) as c:
+        with SessionLocal() as s:
+            s.add(BankAccess(name="Bank", accounts=[{"iban": giro, "alias": "Giro"}, {"iban": spar, "alias": "Sparen"}]))
+            rows = [(giro, -100.0, "Ich", spar, "SPAREN"), (spar, 100.0, "Ich", giro, "SPAREN"),
+                    (giro, -20.5, "=Shop & Co", shop, "RECHNUNG 7"), (giro, 900.0, "Arbeitgeber", "", "LOHN")]
+            for i, (a, amt, n, other, z) in enumerate(rows):
+                s.add(AccountTxn(account_iban=a, booking_date=d, amount=amt, name=n, iban=other, purpose=z, digest=f"d{i}"))
+            s.commit()
+            konten.invalidate()
+            both = konten.txn_rows(s)
+            assert len(both) == 3  # Umbuchung nur einmal
+            assert konten.sums(both, False) == {"ein": 900.0, "aus": -20.5, "saldo": 879.5, "n": 3}
+            assert len(konten.txn_rows(s, spar)) == 1
+            assert [r["t"].amount for r in konten.txn_rows(s, q="20,50")] == [-20.5]
+            assert [r["t"].amount for r in konten.txn_rows(s, art="ein")] == [900.0]
+            assert [r["t"].amount for r in konten.txn_rows(s, q="DE12 5001 0517")] == [-20.5]
+        page = c.get("/admin/finanzen/umsaetze").text
+        assert "Heute" in page and "Umbuchung" in page and "Shop &amp; Co" in page
+        assert c.get("/admin/finanzen/konto/DE00000").status_code == 404
+        csv = c.get("/admin/finanzen/umsaetze.csv").text
+        assert "'=Shop & Co" in csv and "-20,50" in csv  # Formelzeichen entschärft
+        r = c.get("/admin/finanzen/zahlung?name=Shop&betrag=20,50&iban=" + shop).text
+        assert 'value="20,50"' in r and "=Shop &amp; Co" in r  # Vorbelegung und bisherige Empfänger
+        # ältere Umsätze der Finanzplanung einmalig übernehmen, ohne Dubletten
+        with SessionLocal() as s:
+            save_settings(s, {"acct_backfill": ""})
+            s.add(FinTxn(account_iban=giro, booking_date=d, amount=-20.5, name="Shop", purpose="Rechnung-7", digest="alt1"))
+            s.add(FinTxn(account_iban=giro, booking_date=date(2020, 1, 2), amount=-5.0, name="Alt", purpose="ALT", digest="alt2"))
+            s.commit()
+            assert konten.backfill(s) == 1 and konten.backfill(s) == 0
+        assert "Alt" in c.get(f"/admin/finanzen/konto/{giro}?tage=2020-01").text
+
+
+def test_overview_todos():
+    with TestClient(app) as c:
+        with SessionLocal() as s:
+            from app.db import BankAccess
+            s.add(BankAccess(name="Musterbank", accounts=[{"iban": "DE89370400440532013000"}], last_error="PIN gesperrt"))
+            s.commit()
+        page = c.get("/admin/finanzen").text
+        assert "Musterbank: Abruf fehlgeschlagen" in page and "PIN gesperrt" in page
+        assert c.get("/admin/finanzen/freigabe", follow_redirects=False).headers["location"].startswith("/admin/finanzen?msg=")

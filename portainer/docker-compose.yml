@@ -28,6 +28,7 @@ services:
       FINTS_PRODUCT_ID: ${FINTS_PRODUCT_ID:-}
       APP_2FA_RESET: ${APP_2FA_RESET:-}
       APP_BASE_URL: ${APP_BASE_URL:-}
+      ADMIN_BASE_URL: ${ADMIN_BASE_URL:-}
       # E-Mail-Versand (SMTP)
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}

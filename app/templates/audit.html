@@ -1,15 +1,15 @@
 {% extends "base.html" %}
 {% block title %}Kassenprüfung{% endblock %}
 {% block content %}
-<h1>Kassenprüfung</h1>
-{% include "_fin_nav.html" %}
-<p class="muted">Prüft Rücklagen, Kontoabgleich, Konto/Spielraum und Budgets: zuerst mit festen Regeln in der App, dann –
+{% set fin_title = 'Kassenprüfung' %}
+{% include "_fin_head.html" %}
+<details class="f-explain"><summary class="muted">Was wird geprüft und was geht an die KI?</summary><p class="muted">Prüft Rücklagen, Kontoabgleich, Konto/Spielraum und Budgets: zuerst mit festen Regeln in der App, dann –
 mit hinterlegtem OpenAI-Schlüssel – Bewertung durch ein KI-Modell. An die KI gehen <b>nur pseudonymisierte Daten</b>:
 keine IBAN, keine Namen, keine Verwendungszwecke; Töpfe und Empfänger als Zufallskennungen, Beträge mit geheimem Faktor
-verzerrt, Zeitangaben relativ. Die Antwort wird in der App wieder den echten Töpfen und Beträgen zugeordnet.</p>
+verzerrt, Zeitangaben relativ. Die Antwort wird in der App wieder den echten Töpfen und Beträgen zugeordnet.</p></details>
 
 <form method="post" action="/admin/pruefung/run" class="inline-actions" onsubmit="this.querySelector('button').disabled=true;this.querySelector('.spin').hidden=false">
-  <button>🔎 Prüfung starten{% if not has_key %} (nur Regeln){% endif %}</button>
+  <button>Prüfung starten{% if not has_key %} (nur Regeln){% endif %}</button>
   {% if has_key %}<button class="sec" name="nur_regeln" value="1">nur Regelprüfung (ohne KI)</button>{% endif %}
   <a class="btn sec" href="/admin/pruefung?show=vorschau#vorschau">Was geht raus? (Vorschau)</a>
   <span class="spin muted" hidden><span class="spinner"></span> Prüfung läuft – das KI-Modell braucht bis zu einer Minute …</span>

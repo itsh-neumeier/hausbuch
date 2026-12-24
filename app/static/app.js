@@ -179,3 +179,79 @@ document.addEventListener('click', (e) => {
     inp.focus();
   }, true);
 })();
+
+// Reiter innerhalb einer Seite (<nav data-panels> + <section data-panel>): Anker öffnet den passenden Bereich
+(() => {
+  const nav = document.querySelector('[data-panels]');
+  if (!nav) return;
+  const panels = [...document.querySelectorAll('[data-panel]')];
+  const show = (name) => {
+    if (!panels.some((p) => p.dataset.panel === name)) return false;
+    panels.forEach((p) => p.classList.toggle('on', p.dataset.panel === name));
+    nav.querySelectorAll('a').forEach((a) => {
+      const on = a.hash === '#' + name;
+      a.classList.toggle('on', on);
+      if (on) { a.setAttribute('aria-current', 'true'); nav.scrollLeft = a.offsetLeft - 40; } else a.removeAttribute('aria-current');
+    });
+    return true;
+  };
+  const fromHash = () => {
+    const id = decodeURIComponent(location.hash.slice(1));
+    if (!id || show(id)) return;
+    const el = document.getElementById(id), box = el && el.closest('[data-panel]');
+    if (box && show(box.dataset.panel)) el.scrollIntoView();
+  };
+  nav.addEventListener('click', (e) => {
+    const a = e.target.closest('a[href^="#"]');
+    if (a && show(a.hash.slice(1))) { e.preventDefault(); history.replaceState(null, '', a.hash); }
+  });
+  window.addEventListener('hashchange', fromHash);
+  fromHash();
+})();
+
+// Umsatz aufklappen: Kategorien erst dann einsetzen (hält lange Listen klein)
+document.addEventListener('toggle', (e) => {
+  const sel = e.target.matches && e.target.matches('details.tx[open]') && e.target.querySelector('select[data-cats]');
+  const tpl = document.getElementById('cat-options');
+  if (!sel || !tpl || sel.dataset.ready) return;
+  sel.replaceChildren(tpl.content.cloneNode(true));
+  sel.value = sel.dataset.sel || '';
+  sel.dataset.ready = '1';
+}, true);
+
+// Überweisung/Umbuchung: PIN-Feld, Empfänger übernehmen, Zusammenfassung im Bestätigungs-Popup
+(() => {
+  const iban = document.getElementById('rc-iban'), name = document.getElementById('rc-name');
+  document.querySelectorAll('.f-rcpt').forEach((b) => b.addEventListener('click', () => {
+    name.value = b.dataset.name; iban.value = b.dataset.iban;
+    document.getElementById('b-ue').focus();
+  }));
+  if (name) name.addEventListener('change', () => {
+    const hit = [...document.querySelectorAll('#rc-list option')].filter((o) => o.value === name.value);
+    if (hit.length === 1 && !iban.value.trim()) iban.value = hit[0].textContent;
+  });
+  document.querySelectorAll('form[data-pay]').forEach((f) => {
+    const from = f.querySelector('[data-from]'), to = f.querySelector('[data-to]'), pin = f.querySelector('[data-pinbox]');
+    const upd = () => {
+      const src = from.selectedOptions[0];
+      if (to && to.value === from.value) {
+        const o = [...to.options].find((x) => x.value !== from.value);
+        if (o) to.value = o.value;
+      }
+      if (to) [...to.options].forEach((o) => { o.disabled = o.value === from.value; });
+      const need = src && !src.dataset.pin;
+      pin.hidden = !need; pin.querySelector('input').required = need;
+      const date = f.elements.exec_date.value;
+      f.dataset.confirm = `${f.elements.amount.value || '?'} € von „${src ? src.dataset.name : ''}“ an ` +
+        (to ? `„${to.selectedOptions[0] ? to.selectedOptions[0].dataset.name : ''}“` : `${name.value} (${iban.value})`) +
+        (date ? `, Ausführung am ${date.split('-').reverse().join('.')}` : ', sofort') + '. Danach folgt die TAN-Freigabe.';
+    };
+    f.addEventListener('input', upd); f.addEventListener('change', upd);
+    f.addEventListener('submit', upd, true); upd();
+  });
+})();
+
+// Handy: „Mehr“ in der unteren Leiste schließt bei Klick daneben
+document.addEventListener('click', (e) => {
+  document.querySelectorAll('.f-more[open]').forEach((d) => { if (!d.contains(e.target)) d.removeAttribute('open'); });
+});

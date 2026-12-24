@@ -86,7 +86,7 @@ def test_ai_categorization_sends_only_merchants(monkeypatch):
             kid = s.query(FinCategory).filter(FinCategory.name == "Kinder").one().id
         r = c.post("/admin/finanzen/lernen/accept", data={"source": "ki", "key": key, f"cat_{key}": str(kid),
                                                           f"label_{key}": "Spielwelt Huber GmbH", f"p_{key}": "0.9"})
-        assert "1 Empfänger im Lernspeicher" in r.text and "🤖 KI" in r.text
+        assert "1 Empfänger im Lernspeicher" in r.text and ">KI<" in r.text
         with SessionLocal() as s:
             assert s.query(FinMemory).one().source == "ki"
 
