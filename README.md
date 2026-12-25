@@ -84,8 +84,8 @@ der Rundungsrest geht an die größten Anteile. Auf der Abrechnung steht z. B.
 ## Installation (Docker)
 
 ```bash
-git clone https://github.com/itsh-neumeier/immoverwaltung.git
-cd immoverwaltung
+git clone https://github.com/itsh-neumeier/hausbuch.git
+cd hausbuch
 cp .env.example .env      # HA_TOKEN, APP_PASSWORD, SMTP_* und IMAP_* eintragen
 docker compose up -d --build
 ```
@@ -101,7 +101,8 @@ Fertiger Stack in [`portainer/docker-compose.yml`](portainer/docker-compose.yml)
 `ghcr.io/itsh-neumeier/hausbuch` (amd64 + arm64).
 
 1. Portainer → **Stacks → Add stack**, Name `hausbuch`.
-2. **Repository**: `https://github.com/itsh-neumeier/immoverwaltung`,
+2. **Repository**: `https://github.com/itsh-neumeier/hausbuch` (privat: GitHub-Benutzer und ein Token mit Lesezugriff auf
+   *Contents* hinterlegen, in Komodo unter *Settings → Providers → Git Accounts*),
    Reference leer lassen (= Standard-Branch), Compose path `portainer/docker-compose.yml`
    – *oder* **Web editor** und den Dateiinhalt einfügen.
 3. **Environment variables**: einzeln eintragen oder per *Load variables from .env file* die Vorlage
