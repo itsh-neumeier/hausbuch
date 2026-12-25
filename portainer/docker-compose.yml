@@ -1,4 +1,5 @@
-# Portainer-Stack „immoverwaltung“
+# Portainer-/Komodo-Stack „Hausbuch“ (Dienst- und Containername bleiben „immoverwaltung“, damit bestehende
+# Reverse-Proxy-Ziele weiter funktionieren)
 #
 # Portainer -> Stacks -> Add stack
 #   Variante A „Repository“: URL dieses Repos, Reference leer lassen (= Standard-Branch),
@@ -10,7 +11,7 @@
 
 services:
   immoverwaltung:
-    image: ${IMAGE:-ghcr.io/itsh-neumeier/immoverwaltung}:${IMAGE_TAG:-latest}
+    image: ${IMAGE:-ghcr.io/itsh-neumeier/hausbuch}:${IMAGE_TAG:-latest}
     container_name: immoverwaltung
     restart: unless-stopped
     environment:

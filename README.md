@@ -93,14 +93,14 @@ docker compose up -d --build
 - **Mein Zuhause** (Mieter): `http://<host>:8000/`
 - **Hausbuch** (Verwalter): `http://<host>:8000/admin`
 
-Daten (SQLite) liegen in `./data`. Fertige Images baut GitHub Actions nach `ghcr.io/itsh-neumeier/immoverwaltung`.
+Daten (SQLite) liegen in `./data`. Fertige Images baut GitHub Actions nach `ghcr.io/itsh-neumeier/hausbuch`.
 
 ### Portainer
 
 Fertiger Stack in [`portainer/docker-compose.yml`](portainer/docker-compose.yml), nutzt das Image
-`ghcr.io/itsh-neumeier/immoverwaltung` (amd64 + arm64).
+`ghcr.io/itsh-neumeier/hausbuch` (amd64 + arm64).
 
-1. Portainer → **Stacks → Add stack**, Name `immoverwaltung`.
+1. Portainer → **Stacks → Add stack**, Name `hausbuch`.
 2. **Repository**: `https://github.com/itsh-neumeier/immoverwaltung`,
    Reference leer lassen (= Standard-Branch), Compose path `portainer/docker-compose.yml`
    – *oder* **Web editor** und den Dateiinhalt einfügen.
@@ -113,9 +113,9 @@ Fertiger Stack in [`portainer/docker-compose.yml`](portainer/docker-compose.yml)
 Daten (SQLite + Original-Rechnungen) liegen im Volume `stromabrechnung-data` – der Name bleibt aus
 Kompatibilitätsgründen, damit bestehende Installationen ihre Daten behalten. Updates: Stack → **Pull and redeploy**.
 
-**Umstellung von „abrechnung_nebenkosten“:** Das Image wird bis auf Weiteres unter beiden Namen veröffentlicht
-(`…/immoverwaltung` und `…/abrechnung_nebenkosten`). Im Stack das Image auf `ghcr.io/itsh-neumeier/immoverwaltung`
-umstellen (Standard der neuen `portainer/docker-compose.yml`), das neue Package auf **Public** stellen, redeployen.
+**Umstellung von „immoverwaltung“ bzw. „abrechnung_nebenkosten“:** Das Image erscheint bis auf Weiteres unter allen drei
+Namen; Standard der `portainer/docker-compose.yml` ist `ghcr.io/itsh-neumeier/hausbuch`. Dienst, Container und Volume
+behalten ihre bisherigen Namen, Daten und Reverse-Proxy-Ziele bleiben also unverändert.
 Frühere Adressen (`/billings/…`, `/settings`, `/portal` …) werden automatisch auf `/admin/…` bzw. `/` umgeleitet.
 
 ### Container-Image (GHCR)
@@ -130,7 +130,7 @@ GitHub Actions testet bei jedem Push und baut danach das Image für `linux/amd64
 | `1.2.3` | Git-Tag `v1.2.3` |
 
 Manuell starten: *Actions → CI → Run workflow*. Sollte Portainer das Image nicht ziehen dürfen, unter
-*GitHub → Profil → Packages → immoverwaltung → Package settings* die Sichtbarkeit auf **Public** stellen
+*GitHub → Profil → Packages → hausbuch → Package settings* die Sichtbarkeit auf **Public** stellen
 (oder in Portainer die Registry `ghcr.io` mit einem Token mit `read:packages` hinterlegen).
 
 ### Home-Assistant-Token

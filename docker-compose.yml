@@ -1,7 +1,7 @@
 services:
   immoverwaltung:
     build: .
-    # alternativ fertiges Image: ghcr.io/itsh-neumeier/immoverwaltung:latest
+    # alternativ fertiges Image: ghcr.io/itsh-neumeier/hausbuch:latest
     container_name: immoverwaltung
     restart: unless-stopped
     env_file: .env
