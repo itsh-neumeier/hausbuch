@@ -201,11 +201,11 @@ def test_areas_home_and_admin_with_branding():
 
     auth.login_throttle.hits.clear()
     with TestClient(app) as c:
-        # ohne Login-System: „/“ = Mein Zuhause, „/admin“ = ImmoVerwaltung
+        # ohne Login-System: „/“ = Mein Zuhause, „/admin“ = Hausbuch
         home = c.get("/").text
         assert "<title>Mein Zuhause</title>" in home and "⚙️ Verwaltung" in home
         adm = c.get("/admin").text
-        assert "<title>ImmoVerwaltung</title>" in adm and "🏠 Mein Zuhause" in adm
+        assert "<title>Hausbuch</title>" in adm and "🏠 Mein Zuhause" in adm
         assert "manifest.webmanifest?app=admin" in adm and "manifest.webmanifest?app=tenant" in home
         # frühere Adressen leiten weiter (auch POST-Formulare, 308 behält Methode und Daten)
         r = c.get("/settings?x=1", follow_redirects=False)
@@ -217,7 +217,7 @@ def test_areas_home_and_admin_with_branding():
         t = _json.loads(c.get("/manifest.webmanifest?app=tenant").text)
         a = _json.loads(c.get("/manifest.webmanifest?app=admin").text)
         assert (t["name"], t["id"], t["start_url"].split("?")[0]) == ("Mein Zuhause", "/", "/")
-        assert (a["name"], a["id"], a["start_url"].split("?")[0]) == ("ImmoVerwaltung", "/admin", "/admin")
+        assert (a["name"], a["id"], a["start_url"].split("?")[0]) == ("Hausbuch", "/admin", "/admin")
 
         c.post("/setup", data={"username": "admin", "password": "admin-pass-1", "password2": "admin-pass-1"})
         c.post("/admin/users/settings", data={"tenant_app_name": "Unser Haus", "admin_app_name": "Hausbüro",

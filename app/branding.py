@@ -1,4 +1,4 @@
-"""Produktname je Rolle: Verwalter sehen „ImmoVerwaltung“, Mieter „Mein Zuhause“ (Name einstellbar).
+"""Produktname je Rolle: Verwalter sehen „Hausbuch“, Mieter „Mein Zuhause“ (Name einstellbar).
 
 Gilt für Webseiten, die installierbare App (eigenes Manifest je Rolle) und Mails an Mieter.
 """
@@ -11,7 +11,8 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
-ADMIN_NAME = "ImmoVerwaltung"
+ADMIN_NAME = "Hausbuch"
+OLD_ADMIN_NAMES = ("ImmoVerwaltung",)  # frühere Voreinstellung
 TENANT_NAME = "Mein Zuhause"
 ROLE_COOKIE = "nk_app"  # merkt sich die zuletzt angemeldete Rolle (für die Login-Seite der installierten App)
 
@@ -52,6 +53,15 @@ def tenant_color(st: dict) -> str:
 
 def admin_name(st: dict) -> str:
     return clean(st.get("admin_app_name", "")) or ADMIN_NAME
+
+
+def migrate(s: Session) -> None:
+    """Gespeicherte frühere Voreinstellung auf den neuen Namen umstellen; selbst gewählte Namen bleiben."""
+    from .db import get_settings, save_settings
+
+    if get_settings(s).get("admin_app_name") in OLD_ADMIN_NAMES:
+        save_settings(s, {"admin_app_name": ADMIN_NAME})
+        s.commit()
 
 
 def tenant_default(st: dict) -> str:

@@ -1,8 +1,8 @@
-# 🏠 ImmoVerwaltung
+# 🏠 Hausbuch
 
 Selbst gehostete Hausverwaltung für ein Mehrparteienhaus – mit zwei Oberflächen:
 
-- **ImmoVerwaltung** (Verwalter): monatliche **Nebenkostenabrechnung** je Partei – Strom inkl. PV/Batterie mit Messwerten
+- **Hausbuch** (Verwalter): monatliche **Nebenkostenabrechnung** je Partei – Strom inkl. PV/Batterie mit Messwerten
   aus **Home Assistant**, **Victron** (Modbus/VRM) und Shelly, **Fixkosten** (Grundpreis, IPTV …), **Umlagen**
   (Warmwasser, Trinkwasser …), automatischer Import der **aWATTar**-Rechnung, Versand per E-Mail/WhatsApp, PDF je Partei,
   **Mitteilungen** mit Prioritäten, **Abfallkalender**, Benutzer- und Rechteverwaltung.
@@ -91,7 +91,7 @@ docker compose up -d --build
 ```
 
 - **Mein Zuhause** (Mieter): `http://<host>:8000/`
-- **ImmoVerwaltung** (Verwalter): `http://<host>:8000/admin`
+- **Hausbuch** (Verwalter): `http://<host>:8000/admin`
 
 Daten (SQLite) liegen in `./data`. Fertige Images baut GitHub Actions nach `ghcr.io/itsh-neumeier/immoverwaltung`.
 
@@ -108,7 +108,7 @@ Fertiger Stack in [`portainer/docker-compose.yml`](portainer/docker-compose.yml)
    [`portainer/stack.env.example`](portainer/stack.env.example) laden und ausfüllen
    (`HA_URL`, `HA_TOKEN`, `APP_PASSWORD`, `SMTP_*`, `IMAP_*` …). Die Compose-Datei setzt sie per
    `${VARIABLE}` ein – eine `stack.env`-Datei wird nicht benötigt.
-4. **Deploy the stack** → `http://<host>:8000/` (Mein Zuhause) bzw. `/admin` (ImmoVerwaltung), Port über `APP_PORT`.
+4. **Deploy the stack** → `http://<host>:8000/` (Mein Zuhause) bzw. `/admin` (Hausbuch), Port über `APP_PORT`.
 
 Daten (SQLite + Original-Rechnungen) liegen im Volume `stromabrechnung-data` – der Name bleibt aus
 Kompatibilitätsgründen, damit bestehende Installationen ihre Daten behalten. Updates: Stack → **Pull and redeploy**.

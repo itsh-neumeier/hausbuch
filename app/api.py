@@ -246,7 +246,7 @@ automation:
                            "jsonBody": "=" + json.dumps({**payload, "title": "{{ $json.title }}", "body": "{{ $json.body }}"},
                                                         ensure_ascii=False, indent=2),
                            "options": {}},
-            "name": "ImmoVerwaltung: Benachrichtigung", "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2,
+            "name": "Hausbuch: Benachrichtigung", "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2,
             "position": [460, 300]}
     manual = {"parameters": {"assignments": {"assignments": [
                 {"id": "t", "name": "title", "value": payload["title"], "type": "string"},

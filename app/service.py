@@ -615,7 +615,7 @@ def wa_cloud_status(s: Session, items: list[dict]) -> int:
 
 def test_pdf() -> bytes:
     return render.render_pdf("<html><body style='font-family:DejaVu Sans'><h1>Testdokument</h1>"
-                             "<p>WhatsApp-Versand von ImmoVerwaltung funktioniert.</p></body></html>")
+                             "<p>WhatsApp-Versand von Hausbuch funktioniert.</p></body></html>")
 
 
 def wa_status(s: Session, data: dict) -> str:
@@ -775,7 +775,7 @@ async def import_invoice(s: Session, pdf: bytes, filename: str, message_id: str 
             paragraphs=[f"Über {source} ist eine neue Rechnung eingegangen und wurde importiert."],
             facts=facts, notes=warnings, notes_title=f"{len(warnings)} Hinweis(e) – bitte prüfen",
             button_url=link if base else "", button_label="Abrechnung öffnen",
-            footer="Automatische Nachricht von ImmoVerwaltung.")
+            footer="Automatische Nachricht von Hausbuch.")
         try:
             mailer.send_mail(_split_addr(st["notify_email"]), f"Stromrechnung importiert: {b.title}", body, [],
                              html=html)

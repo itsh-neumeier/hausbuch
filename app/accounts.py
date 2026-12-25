@@ -331,7 +331,7 @@ def twofa_page(request: Request, new: int = 0, s: Session = Depends(get_session)
             u.totp_secret = secretbox.encrypt(secret)
             s.commit()
         brand = getattr(request.state, "brand", None)
-        link = totp.uri(secret, u.username, getattr(brand, "name", "") or "ImmoVerwaltung")
+        link = totp.uri(secret, u.username, getattr(brand, "name", "") or "Hausbuch")
         ctx.update(secret=" ".join(secret[i:i + 4] for i in range(0, len(secret), 4)), qr=totp.qr_svg(link), link=link)
     return _page(request, "account_2fa.html", **ctx)
 
@@ -424,7 +424,7 @@ async def users_settings(request: Request, s: Session = Depends(get_session)):
     else:  # Formular „Mieterportal“
         save_settings(s, {"portal_auto_publish": "1" if form.get("portal_auto_publish") else "",
                           "tenant_app_name": branding.clean(str(form.get("tenant_app_name", ""))) or "Mein Zuhause",
-                          "admin_app_name": branding.clean(str(form.get("admin_app_name", ""))) or "ImmoVerwaltung",
+                          "admin_app_name": branding.clean(str(form.get("admin_app_name", ""))) or "Hausbuch",
                           "tenant_app_color": branding.clean_color(str(form.get("tenant_app_color", "")),
                                                                    branding.TENANT_COLOR),
                           "admin_app_color": branding.clean_color(str(form.get("admin_app_color", "")),

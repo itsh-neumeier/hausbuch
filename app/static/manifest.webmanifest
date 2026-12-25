@@ -1,8 +1,8 @@
 {
   "id": "/admin",
-  "name": "ImmoVerwaltung",
-  "short_name": "ImmoVerwaltung",
-  "description": "ImmoVerwaltung – Abrechnung, Mieterportal und Hausverwaltung",
+  "name": "Hausbuch",
+  "short_name": "Hausbuch",
+  "description": "Hausbuch – Abrechnung, Mieterportal und Hausverwaltung",
   "lang": "de",
   "start_url": "/admin?source=pwa",
   "scope": "/",

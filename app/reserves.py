@@ -1835,7 +1835,7 @@ def monthly_run(s: Session, bld: Building, today: Optional[date] = None, force: 
     if to and (not via_fints or mailer.configured()):
         html = mailer.render_html(title=f"Sammelauftrag Rücklagen {target:%m/%Y}", preheader=f"{_de(ex.total)} € am "
                                   f"{ex.exec_date:%d.%m.%Y}", facts=facts, paragraphs=["Hallo,"] + paragraphs,
-                                  closing="Viele Grüße\nImmoVerwaltung",
+                                  closing="Viele Grüße\nHausbuch",
                                   button_url=(f"{base}/admin/finanzen/zahlung#auftraege" if via_fints else
                                               f"{base}/admin/reserves?building={bld.id}") if base else "",
                                   button_label="Zum Bankzugang" if via_fints else "Zu den Rücklagen", footer=bld.label)

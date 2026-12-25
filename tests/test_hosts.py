@@ -80,3 +80,15 @@ def test_links_in_mails_use_matching_domain(domains):
     from app import reserves
 
     assert reserves.config_base() == A and hosts.tenant_base() == T
+
+
+def test_old_default_name_is_migrated():
+    from app import branding
+    from app.db import get_settings, save_settings
+
+    with SessionLocal() as s:
+        for before, after in (("ImmoVerwaltung", "Hausbuch"), ("Mein Büro", "Mein Büro")):
+            save_settings(s, {"admin_app_name": before})
+            s.commit()
+            branding.migrate(s)
+            assert get_settings(s)["admin_app_name"] == after

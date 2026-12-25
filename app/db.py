@@ -665,7 +665,7 @@ SETTING_DEFAULTS = {
     "push_admin_errors": "1",
     "push_admin_delivery": "",  # Web-Push-Schlüssel (wird erzeugt, oder VAPID_PRIVATE_KEY)
     "portal_auto_publish": "1",
-    "admin_app_name": "ImmoVerwaltung",
+    "admin_app_name": "Hausbuch",
     "admin_app_color": "#1e3a8a",  # Farbe der oberen Leiste (installierte App)
     "tenant_app_color": "#16a34a",
     # Finanzplanung (Hauptkonto)

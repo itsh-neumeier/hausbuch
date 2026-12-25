@@ -52,6 +52,7 @@ async def reminder_loop() -> None:
 async def lifespan(_app):
     init_db()
     with SessionLocal() as s:
+        branding.migrate(s)
         konten.backfill(s)
         if name := auth.bootstrap(s):
             print(f"Login aktiv: Verwalter „{name}“ aus APP_USER/APP_PASSWORD angelegt.")
@@ -70,7 +71,7 @@ async def lifespan(_app):
         t.cancel()
 
 
-app = FastAPI(title="ImmoVerwaltung", lifespan=lifespan)
+app = FastAPI(title="Hausbuch", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 app.include_router(accounts.router)
 app.include_router(api.router)
@@ -117,7 +118,7 @@ def _is_admin_path(path: str) -> bool:
 
 @app.middleware("http")
 async def authenticate(request: Request, call_next):
-    """Bereiche: „/“ = Mein Zuhause (Mieter), „/admin“ = ImmoVerwaltung (nur Verwalter).
+    """Bereiche: „/“ = Mein Zuhause (Mieter), „/admin“ = Hausbuch (nur Verwalter).
     Ohne angelegte Benutzer ist alles offen (Hinweis zur Einrichtung im Menü)."""
     path = request.url.path
     for old in LEGACY_ADMIN:
@@ -193,7 +194,7 @@ def favicon():
 
 @app.get("/manifest.webmanifest")
 def manifest(request: Request, app: str = "admin", name: str = "", s: Session = Depends(get_session)):
-    """Manifest je Rolle: Verwalter-App (ImmoVerwaltung, Start „/“) bzw. Mieter-App (Mein Zuhause,
+    """Manifest je Rolle: Verwalter-App (Hausbuch, Start „/“) bzw. Mieter-App (Mein Zuhause,
     Start „/“). Getrennte ``id`` → beide lassen sich unabhängig installieren."""
     data = json.loads((BASE / "static" / "manifest.webmanifest").read_text())
     st = get_settings(s)
@@ -467,7 +468,7 @@ async def whatsapp_test(request: Request, s: Session = Depends(get_session)):
         payload = whatsapp.build_payload(
             st, secret, bid=0, pid=0, name="Test", unit_id="TEST", phone=phone, email="", period="Test",
             total=0.0, total_text="0,00 €", due=date.today().isoformat(),
-            message="Test der WhatsApp-Anbindung von ImmoVerwaltung ✅", filename="Test.pdf",
+            message="Test der WhatsApp-Anbindung von Hausbuch ✅", filename="Test.pdf",
             pdf=service.test_pdf(), test=True)
         save_settings(s, {"n8n_last_test": ""})
         s.commit()

@@ -5,7 +5,7 @@ from app.main import app
 
 def test_app_color_and_theme_toggle():
     with TestClient(app) as c:
-        c.post("/admin/users/settings", data={"tenant_app_name": "Mein Zuhause", "admin_app_name": "ImmoVerwaltung",
+        c.post("/admin/users/settings", data={"tenant_app_name": "Mein Zuhause", "admin_app_name": "Hausbuch",
                                               "tenant_app_color": "#C2410C", "admin_app_color": "kaputt"})
         assert c.get("/manifest.webmanifest?app=tenant").json()["theme_color"] == "#c2410c"
         assert c.get("/manifest.webmanifest?app=admin").json()["theme_color"] == "#1e3a8a"  # ungültig → Standard

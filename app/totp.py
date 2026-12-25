@@ -54,7 +54,7 @@ def verify(secret: str, code: str, last_counter: int = 0, t: Optional[float] = N
     return None
 
 
-def uri(secret: str, account: str, issuer: str = "ImmoVerwaltung") -> str:
+def uri(secret: str, account: str, issuer: str = "Hausbuch") -> str:
     label = quote(f"{issuer}:{account}")
     return f"otpauth://totp/{label}?secret={secret}&issuer={quote(issuer)}&digits={DIGITS}&period={STEP}"
 
