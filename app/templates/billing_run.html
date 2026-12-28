@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Rechnungslauf{% endblock %}
+{% block content %}
+{% set ro = '' %}{% set checked = run.checked %}
+<h1>Rechnungslauf</h1>
+<p class="muted">Leistungen abrechnen, ohne eine Stromrechnung hochzuladen. Jede Partei bekommt eine eigene Rechnung.</p>
+<form method="get" class="card" id="run-head">
+  <div class="grid">
+    {% if buildings|length > 1 %}
+    <div><label for="rb">Gebäude</label><select id="rb" name="building">{% for bd in buildings %}<option value="{{ bd.id }}" {% if bd.id == bld.id %}selected{% endif %}>{{ bd.label }}</option>{% endfor %}</select></div>
+    {% endif %}
+    <div><label for="ra">Art</label><select id="ra" name="mode">{% for k, v in modes.items() %}<option value="{{ k }}" {% if k == run.mode %}selected{% endif %}>{{ v }}{{ ' (im Voraus)' if k == 'voraus' }}</option>{% endfor %}</select></div>
+    <div><label for="rm">Monat</label><input type="month" id="rm" name="month" value="{{ run.start.strftime('%Y-%m') }}" pattern="[0-9]{4}-[0-9]{2}" placeholder="2027-01"></div>
+  </div>
+  <noscript><button class="sec">Übernehmen</button></noscript>
+</form>
+<form method="post" action="/admin/billings/run" id="run-form">
+  <input type="hidden" name="building_id" value="{{ bld.id }}"><input type="hidden" name="run_id" value="{{ run.run_id }}">
+  <input type="hidden" name="mode" value="{{ run.mode }}"><input type="hidden" name="month" value="{{ run.start.strftime('%Y-%m') }}">
+  <h2>Leistungen je Partei</h2>
+  <div class="card">
+    {% if tpl %}<p class="muted" style="margin-top:0">Vorbelegt mit der Vorlage vom {{ tpl.saved[:10]|de_date }}. Später angelegte Positionen und Parteien sind zusätzlich angehakt.</p>{% endif %}
+    {% include "_run_grid.html" %}
+  </div>
+  <h2>Sonderpositionen</h2>
+  <div class="card">
+    {% if run.billed_extras %}<p class="muted" style="margin-top:0">In diesem Monat schon berechnet: {{ run.billed_extras|join(', ') }}.</p>{% endif %}
+    {% with extras = run.extras, parties = g.parties %}{% include "_extras.html" %}{% endwith %}
+  </div>
+  <h2>Ergebnis</h2>
+  <div class="card">
+    <label for="rl">Bezeichnung der Rechnung</label>
+    <input type="text" id="rl" name="label" maxlength="60" value="{{ run.label }}" placeholder="z. B. IPTV &amp; Internet">
+    <div id="run-preview" style="margin-top:14px">{% include "_run_preview.html" %}</div>
+    <div class="check"><input type="checkbox" name="save_template" id="stpl" value="1" {% if save_tpl %}checked{% endif %}><label for="stpl" style="margin:0">Als Vorlage für den nächsten Monat speichern <span class="muted">(ohne Haken bleibt die bisherige Vorlage unverändert)</span></label></div>
+    <button name="action" value="draft">Als Entwurf anlegen</button>
+    {% if send_ok %}<button class="sec" name="action" value="send" data-ask="Rechnungen abschließen{{ ", im Mieterportal veröffentlichen" if auto_pub }} und sofort an die Parteien versenden?">Abschließen und versenden</button>
+    {% else %}<button class="sec" name="action" value="finalize" data-ask="Rechnungen abschließen{{ " und im Mieterportal veröffentlichen" if auto_pub }}? Die Werte werden eingefroren.">Abschließen</button>{% endif %}
+  </div>
+</form>
+{% if tpl %}
+<form method="post" action="/admin/billings/run" onsubmit="return confirm('Vorlage dieses Gebäudes löschen?')">
+  <input type="hidden" name="building_id" value="{{ bld.id }}"><button class="sec" name="action" value="forget">Vorlage löschen</button>
+</form>
+{% endif %}
+<dialog class="confirm-dialog" id="keep-dialog" aria-labelledby="keep-h">
+  <form method="dialog">
+    <h2 id="keep-h">In die Vorlage übernehmen?</h2>
+    <p>Welche Sonderpositionen sollen nächsten Monat wieder berechnet werden? Ohne Haken bleibt es einmalig.</p>
+    <div data-keep-list></div>
+    <button value="ok">Weiter</button> <button value="cancel" class="sec" formnovalidate>Zurück</button>
+  </form>
+</dialog>
+{% endblock %}

@@ -20,12 +20,12 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
-from . import accounts, api, audit, auth, banking, hosts, konten, learn, finance, reserves, branding, scope, invoice_import, mailbox, mailer, notify, service, victron, vrm, wa_cloud, whatsapp
+from . import accounts, api, audit, auth, banking, hosts, konten, learn, finance, reserves, branding, scope, invoice_import, mailbox, mailer, notify, runs, service, victron, vrm, wa_cloud, whatsapp
 from .config import config
 from .db import (Allocation, Billing, Building, FixedCost, IgnoredInvoice, Party, User, SessionLocal, get_session, get_settings,
                  init_db, save_settings)
 from .ha import HAClient
-from .render import BASE, invoice_html, invoice_pdf, parse_float, party_result, pdf_name, templates
+from .render import BASE, invoice_html, invoice_pdf, parse_float, party_result, pdf_name, templates, zip_name
 
 
 async def reminder_loop() -> None:
@@ -983,6 +983,64 @@ def billing_new(request: Request, s: Session = Depends(get_session)):
     return render(request, "billing_new.html", start=end.replace(day=1), end=end, st=st, buildings=_buildings(s))
 
 
+# ---- Rechnungslauf: Leistungen ohne Stromrechnung (Vorauszahlung oder Abrechnung)
+def _run_building(s: Session, value) -> Building:
+    bid = _pick_building(s, value)
+    if bid is None:
+        raise HTTPException(404, "Kein Gebäude")
+    return s.get(Building, bid)
+
+
+def _run_page(request: Request, s: Session, run: runs.Run, g: dict, save_tpl: bool = True):
+    st = get_settings(s)
+    return render(request, "billing_run.html", run=run, g=g, bld=run.bld, buildings=_buildings(s), save_tpl=save_tpl,
+                  tpl=run.bld.run_template or {}, splits=runs.SPLITS, modes=service.MODES,
+                  send_ok=service.can_send(st), auto_pub=bool(st["portal_auto_publish"]), pv=runs.preview(s, run))
+
+
+@app.get("/admin/billings/run", response_class=HTMLResponse)
+def run_page(request: Request, building: int = 0, mode: str = "", month: str = "", s: Session = Depends(get_session)):
+    bld = _run_building(s, building)
+    mode = mode if mode in service.MODES else ((bld.run_template or {}).get("mode") or "abrechnung")
+    start = runs.parse_month(month, mode)
+    g = runs.grid(s, bld, start)
+    return _run_page(request, s, runs.defaults(s, bld, start, mode, g), g)
+
+
+@app.post("/admin/billings/run/preview", response_class=HTMLResponse)
+async def run_preview(request: Request, s: Session = Depends(get_session)):
+    form = await request.form()
+    run = runs.from_form(s, _run_building(s, form.get("building_id")), form)
+    return render(request, "_run_preview.html", run=run, pv=runs.preview(s, run))
+
+
+@app.post("/admin/billings/run", response_class=HTMLResponse)
+async def run_create(request: Request, s: Session = Depends(get_session)):
+    form = await request.form()
+    bld = _run_building(s, form.get("building_id"))
+    if form.get("action") == "forget":
+        bld.run_template = {}
+        s.commit()
+        return redirect(f"/admin/billings/run?building={bld.id}", "Vorlage gelöscht")
+    run_id = str(form.get("run_id", ""))[:32]
+    if run_id and (old := s.query(Billing).filter(Billing.run_id == run_id, Billing.building_id == bld.id).first()):
+        return redirect(f"/admin/billings/{old.id}", "Dieser Rechnungslauf ist schon angelegt.")
+    g = runs.grid(s, bld, runs.parse_month(form.get("month"), str(form.get("mode"))))
+    run = runs.from_form(s, bld, form, g)
+    save_tpl = bool(form.get("save_template"))
+    b = runs.create(s, run) if not run.errors else None
+    if b is None:
+        run.errors = run.errors or ["Es ist nichts ausgewählt, was berechnet werden könnte."]
+        return _run_page(request, s, run, g, save_tpl)
+    msg = f"{b.title}: {len(b.result['parties'])} Rechnung(en) angelegt"
+    if save_tpl:
+        runs.save_template(s, run, g)
+        msg += " · Vorlage gespeichert"
+    if form.get("action") in ("finalize", "send"):
+        msg += " · " + service.finalize(s, b, send=form.get("action") == "send")
+    return redirect(f"/admin/billings/{b.id}", msg)
+
+
 @app.post("/admin/billings")
 async def billing_create(request: Request, s: Session = Depends(get_session)):
     form = await request.form()
@@ -1027,11 +1085,18 @@ def billing_view(request: Request, bid: int, s: Session = Depends(get_session)):
         by_mail, by_wa = service.channels(p)
         contacts[p.id] = {"mail": by_mail and bool(p.email), "wa": by_wa and bool(p.phone),
                           "want_mail": by_mail, "want_wa": by_wa}
-    return render(request, "billing.html", b=b, r=b.result or {}, buildings=_buildings(s),
+    svc = service.is_services(s, b)
+    g = checked = None
+    if b.kind == "leistungen" and b.building_id:
+        g = runs.grid(s, s.get(Building, b.building_id), b.period_start, exclude=b.id)
+        checked = {(int(pid), ref) for pid, refs in (b.pick or {}).items() for ref in refs}
+    return render(request, "billing.html", b=b, r=b.result or {}, buildings=_buildings(s), svc=svc, g=g, checked=checked,
+                  splits=runs.SPLITS, modes=service.MODES,
+                  extra_parties=[{"id": p.id, "name": p.name} for p in service.active_parties(s, b.building_id)],
                   entities=service.required_entities(s, b.building_id),
                   amount_allocs=allocs, st=st, contacts=contacts, mail_ok=mailer.configured(),
                   wa_ok=whatsapp.configured(st), send_ok=service.can_send(st),
-                  compare=service.victron_comparison(s, b))
+                  compare=[] if svc else service.victron_comparison(s, b))
 
 
 def _report_msg(report: list[tuple[str, bool, str]]) -> str:
@@ -1072,9 +1137,25 @@ async def billing_save(request: Request, bid: int, s: Session = Depends(get_sess
     if b.status == "final":
         return redirect(f"/admin/billings/{bid}", "Abrechnung ist abgeschlossen")
 
+    auto_title = f"{service.run_title(b.run_mode, b.run_label)} {b.period_start:%m/%Y}"
     _apply_bill_form(b, form, st)
-    if form.get("building_id"):
+    if form.get("building_id") and b.kind != "leistungen":
         b.building_id = _pick_building(s, form.get("building_id"))
+    if form.get("extras_form"):
+        ids = {p.id for p in service.active_parties(s, b.building_id)}
+        extras, errors = runs.parse_extras(form, ids)
+        if errors:
+            s.rollback()
+            return redirect(f"/admin/billings/{bid}", "Nicht gespeichert: " + " ".join(errors))
+        b.extras = [{k: x[k] for k in ("id", "name", "amount", "mode", "party_ids")} for x in extras]
+    if b.kind == "leistungen":
+        b.run_mode = "voraus" if form.get("mode", b.run_mode) == "voraus" else "abrechnung"
+        b.run_label = " ".join(str(form.get("label", b.run_label)).split())[:60]
+        if b.title in ("", auto_title):  # nicht von Hand geändert: Titel folgt Art, Bezeichnung und Monat
+            b.title = f"{service.run_title(b.run_mode, b.run_label)} {b.period_start:%m/%Y}"
+        if form.get("pick_form"):
+            g = runs.grid(s, s.get(Building, b.building_id), b.period_start, exclude=b.id)
+            b.pick = runs.Run(None, b.period_start, b.run_mode, b.run_label, checked=runs.parse_pick(form, g)).pick
     b.notes = str(form.get("notes", "")).strip()
     values = {}
     for k, v in form.items():
@@ -1146,4 +1227,4 @@ def invoices_zip(bid: int, s: Session = Depends(get_session)):
         for p in b.result.get("parties", []):
             z.writestr(pdf_name(b, p), invoice_pdf(b, p))
     return Response(buf.getvalue(), media_type="application/zip",
-                    headers={"Content-Disposition": f'attachment; filename="Nebenkostenabrechnung_{b.period_start:%Y-%m}.zip"'})
+                    headers={"Content-Disposition": f'attachment; filename="{zip_name(b)}"'})

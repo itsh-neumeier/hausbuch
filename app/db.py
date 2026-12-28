@@ -41,6 +41,7 @@ class Building(Base):
     recurring_day: Mapped[int] = mapped_column(Integer, default=1)
     recurring_send: Mapped[bool] = mapped_column(Boolean, default=False)  # gleich abschließen und versenden
     recurring_last: Mapped[str] = mapped_column(String(7), default="")  # JJJJ-MM zuletzt erstellt
+    run_template: Mapped[dict] = mapped_column(JSON, default=dict)  # Vorlage für den Rechnungslauf (siehe runs.py)
     photo: Mapped[Optional[bytes]] = mapped_column(LargeBinary, nullable=True)  # zugeschnitten, quadratisch (JPEG)
     photo_updated: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -456,7 +457,7 @@ class Allocation(Base):
 
 
 class Billing(Base):
-    """Eine Abrechnung = eine Rechnung des Stromanbieters."""
+    """Eine Abrechnung: zu einer Rechnung des Stromanbieters oder reine Leistungsabrechnung (Rechnungslauf)."""
 
     __tablename__ = "billings"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -482,6 +483,13 @@ class Billing(Base):
     status: Mapped[str] = mapped_column(String(20), default="draft")  # draft | final
     published: Mapped[bool] = mapped_column(Boolean, default=False)  # im Mieterportal sichtbar (nur wenn final)
     building_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    # Rechnungslauf: Leistungsabrechnung ohne Stromrechnung
+    kind: Mapped[str] = mapped_column(String(12), default="")  # leer = laut Gebäude | leistungen (Rechnungslauf)
+    run_mode: Mapped[str] = mapped_column(String(12), default="")  # voraus (Vorauszahlung) | abrechnung
+    run_label: Mapped[str] = mapped_column(String(60), default="")  # Bezeichnung, z. B. „Leistungen“
+    run_id: Mapped[str] = mapped_column(String(32), default="", index=True)  # gegen doppeltes Absenden
+    pick: Mapped[dict] = mapped_column(JSON, default=dict)  # {Partei-ID: [fc:<id>, al:<id>]}, leer = alle Positionen
+    extras: Mapped[list] = mapped_column(JSON, default=list)  # Sonderpositionen: id, name, amount, mode, party_ids
     notified: Mapped[list] = mapped_column(JSON, default=list)  # Benutzer-IDs, die per Push benachrichtigt wurden
     notes: Mapped[str] = mapped_column(Text, default="")
     fetched_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
@@ -595,7 +603,7 @@ def _add_missing_columns() -> None:
                 elif isinstance(default, str):
                     literal = "'" + default.replace("'", "''") + "'"
                 elif isinstance(col.type, JSON):
-                    literal = "'{}'" if col.name in ("sent", "values", "amounts", "result", "key", "import_info", "values_meta", "stats") else "'[]'"
+                    literal = "'{}'" if col.name in ("sent", "values", "amounts", "result", "key", "import_info", "values_meta", "stats", "pick", "run_template") else "'[]'"
                 else:
                     literal = "NULL"
                 coltype = col.type.compile(engine.dialect)

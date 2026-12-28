@@ -110,7 +110,7 @@ class Line:
     unit_price: Optional[float] = None
     note: str = ""
     vat_included: bool = False  # nur Posten der Lieferantenrechnung (Netzstrom, Fixkosten) enthalten MwSt.
-    group: str = "strom"  # strom | fix | umlage – Gliederung der Abrechnung
+    group: str = "strom"  # strom | fix | umlage | extra – Gliederung der Abrechnung
     ref: str = ""  # Herkunft: fc:<id> (Fixkosten) bzw. al:<id> (Umlage) – für Rücklagen
 
     def as_dict(self) -> dict:
@@ -132,6 +132,7 @@ GROUPS = [
     ("strom", "Strom"),
     ("fix", "Fixkosten"),
     ("umlage", "Umlagen"),
+    ("extra", "Sonderpositionen"),
 ]
 
 
@@ -183,12 +184,63 @@ def _split_weighted(amount: float, weights: list[float]) -> list[float]:
     total = sum(weights)
     if total <= 0:
         return _split_equal(amount, len(weights))
+    if amount < 0:  # Gutschrift
+        return [-x for x in _split_weighted(-amount, weights)]
     cents = round(amount * 100)
     raw = [cents * w / total for w in weights]
     parts = [int(x) for x in raw]
     for i in sorted(range(len(raw)), key=lambda i: raw[i] - parts[i], reverse=True)[:cents - sum(parts)]:
         parts[i] += 1
     return [c / 100 for c in parts]
+
+
+def extra_lines(extras: list[dict], parties: list[PartyCfg], areas: dict[int, float],
+                warnings: list[str]) -> dict[int, list[dict]]:
+    """Sonderpositionen einer Abrechnung (z. B. einmalige Bereitstellungsgebühr) je Partei.
+
+    ``mode``: each = jede Partei zahlt den vollen Betrag, equal = gleichmäßig aufgeteilt, area = nach Wohnfläche.
+    ``party_ids`` leer = alle Parteien. Negative Beträge sind Gutschriften."""
+    out: dict[int, list[dict]] = {}
+    for x in extras or []:
+        amount = float(x.get("amount") or 0)
+        chosen = {int(i) for i in x.get("party_ids") or []}
+        targets = [p for p in parties if not chosen or p.id in chosen]
+        mode = x.get("mode") or "each"
+        if mode == "area":
+            targets = [p for p in targets if areas.get(p.id)]
+        if not amount:
+            continue
+        if not targets:
+            warnings.append(f"Sonderposition „{x.get('name', '')}“: keine passende Partei"
+                            + (" mit Wohnfläche (m²)." if mode == "area" else "."))
+            continue
+        if mode == "each":
+            parts = [_r(amount)] * len(targets)
+        elif mode == "area":
+            parts = _split_weighted(amount, [areas[p.id] for p in targets])
+        else:
+            parts = _split_equal(amount, len(targets))
+        for p, part in zip(targets, parts):
+            note = ""
+            if mode == "area":
+                note = f"{_de(areas[p.id])} m² von {_de(sum(areas[t.id] for t in targets))} m² von {_de(amount)} €"
+            elif mode == "equal" and len(targets) > 1:
+                note = f"{_de(amount)} € / {len(targets)} Parteien"
+            out.setdefault(p.id, []).append(
+                Line(x.get("name", ""), part, note=note, group="extra", ref=f"x:{x.get('id', '')}").as_dict())
+    return out
+
+
+def retotal(result: dict, group_labels: Optional[dict[str, str]] = None) -> None:
+    """Zwischensummen, Partei- und Gesamtsumme nach Änderungen an den Zeilen neu bilden."""
+    labels = {**dict(GROUPS), **(group_labels or {})}
+    for rp in result["parties"]:
+        rp["groups"] = [{"key": g, "label": labels[g], "total": _r(sum(l["amount"] for l in rp["lines"]
+                                                                      if l["group"] == g))}
+                        for g, _ in GROUPS if any(l["group"] == g for l in rp["lines"])]
+        rp["total"] = _r(sum(l["amount"] for l in rp["lines"]))
+    result["charged_total"] = _r(sum(rp["total"] for rp in result["parties"]))
+    result["difference"] = _r(result["charged_total"] - result["bill_gross"])
 
 
 def missing_entities(required: list[str], values: dict[str, Optional[float]]) -> list[str]:

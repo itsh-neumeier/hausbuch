@@ -75,7 +75,7 @@
   <tr><td>Identifikation:</td><td>{% if bld.building_id %}Gebäude ID: {{ bld.building_id }}{% endif %}{% if bld.building_id and p.unit_id %} – {% endif %}{% if p.unit_id %}Wohneinheiten ID: {{ p.unit_id }}{% endif %}</td></tr>
   {% endif %}
   <tr><td>Zeitraum:</td><td>{{ b.period_start.strftime('%d.%m.%Y') }} – {{ b.period_end.strftime('%d.%m.%Y') }}</td></tr>
-  <tr><td>Datum / Nr.:</td><td>{{ b.created_at.strftime('%d.%m.%Y') }} · {{ b.period_start.strftime('%Y%m') }}-{{ p.unit_id or p.id }}</td></tr>
+  <tr><td>Datum / Nr.:</td><td>{{ b.created_at.strftime('%d.%m.%Y') }} · {{ b.period_start.strftime('%Y%m') }}-{{ p.unit_id or p.id }}{% if b.kind == 'leistungen' and b.id %}-L{{ b.id }}{% endif %}</td></tr>
 </table>
 </td></tr></table>
 <hr>

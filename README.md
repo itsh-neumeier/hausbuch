@@ -50,6 +50,22 @@ Restverbrauch (Gesamt − andere Parteien − Strom-Umlagen).
 | Sonstige Umlagen | fester Betrag; Verteilung auch nach Verbrauch je Partei (HA-Entität) oder gleichmäßig |
 
 
+### Rechnungslauf: Leistungen ohne Stromrechnung
+
+Abrechnungen → **Rechnungslauf ohne Stromrechnung** rechnet Fixkosten und feste Umlagen ab, ohne dass eine
+Stromrechnung hochgeladen oder erfasst wird. Das geht für jedes Gebäude.
+- **Vorauszahlung oder Abrechnung:** Die Art bestimmt den Titel, z. B. „Vorauszahlung Leistungen 01/2027“. Er steht in
+  PDF, Mail, Verwendungszweck und Portal. Vorgeschlagen wird bei der Vorauszahlung der laufende Monat (ab dem 16. der
+  nächste), bei der Abrechnung der Vormonat.
+- **Leistungen je Partei:** Je Position und Partei ein Haken. Verbrauchsabhängige Umlagen (Strom, Wasser) sind nicht dabei.
+- **Sonderpositionen:** freie Zeilen wie eine einmalige Bereitstellungsgebühr oder eine Gutschrift (Minusbetrag), je
+  Partei, gleichmäßig oder nach m². Sie lassen sich auch in jeder Nebenkostenabrechnung im Entwurf ergänzen und
+  bilden keine Rücklage.
+- **Vorlage je Gebäude:** Der Lauf belegt den nächsten Monat vor. Bei neuen Sonderpositionen fragt die App, ob sie in
+  die Vorlage sollen oder einmalig bleiben. Die monatliche Automatik eines Leistungs-Gebäudes nutzt die Vorlage ebenfalls.
+- **Nichts doppelt:** Was im Monat schon berechnet ist, ist nicht angehakt und verlinkt. Eine Nebenkostenabrechnung mit
+  Beginn im selben Monat lässt die im Rechnungslauf berechneten Positionen aus und weist darauf hin.
+
 ### Leistungsabrechnung ohne Strom (z. B. IPTV, Internet & Telefon)
 
 Ein Standort, an dem nur wiederkehrende Leistungen abgerechnet werden, wird als eigenes Gebäude angelegt

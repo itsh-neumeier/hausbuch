@@ -8,6 +8,12 @@
   <input type="file" name="file" accept=".pdf,.eml,application/pdf,message/rfc822" required>
   <button>Importieren</button>
 </form>
+<div class="card">
+  <h2 style="margin-top:0">Ohne Stromrechnung abrechnen</h2>
+  <p class="muted">Nur Fixkosten, feste Umlagen und Sonderpositionen (z. B. eine einmalige Bereitstellungsgebühr) –
+  als Vorauszahlung oder Abrechnung, mit Vorlage für den nächsten Monat.</p>
+  <a class="btn" href="/admin/billings/run">Zum Rechnungslauf</a>
+</div>
 <h2>… oder manuell erfassen</h2>
 <form method="post" action="/admin/billings" class="card">
   {% set b = none %}{% set ro = '' %}

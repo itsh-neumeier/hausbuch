@@ -104,9 +104,48 @@ def building_info(s: Session, b: Billing, st: dict) -> dict:
     if bld is None:
         return {**{k: st[k] for k in ("building_title", "building_address", "building_id")},
                 "kind": "nebenkosten", "bill_label": "Nebenkosten"}
+    if b.kind == "leistungen":  # Rechnungslauf: Vorauszahlung bzw. Abrechnung
+        title = run_title(b.run_mode, b.run_label)
+        return {"building_title": title, "building_address": bld.address or "", "building_id": bld.code or "",
+                "building_name": bld.name or "", "kind": "leistungen", "bill_label": title}
     return {"building_title": bld.title or "Nebenkostenabrechnung", "building_address": bld.address or "",
             "building_id": bld.code or "", "building_name": bld.name or "", "kind": bld.kind or "nebenkosten",
             "bill_label": bill_label(bld)}
+
+
+MODES = {"voraus": "Vorauszahlung", "abrechnung": "Abrechnung"}
+
+
+def run_title(mode: str, label: str) -> str:
+    """Überschrift eines Rechnungslaufs, z. B. „Vorauszahlung IPTV & Internet“."""
+    return f"{MODES.get(mode, 'Abrechnung')} {(label or '').strip()}".strip()
+
+
+def is_services(s: Session, b: Billing) -> bool:
+    """Reine Leistungsabrechnung (Rechnungslauf oder Gebäude ohne Strom)?"""
+    from .db import Building
+
+    bld = s.get(Building, b.building_id) if b.building_id else None
+    return b.kind == "leistungen" or (bld is not None and bld.kind == "leistungen")
+
+
+def billed_lines(s: Session, building_id: Optional[int], start, exclude: Optional[int] = None,
+                 runs_only: bool = False) -> dict[tuple[int, str], Billing]:
+    """Schon abgerechnete Positionen des Monats: {(Partei-ID, ref): Abrechnung}."""
+    first = start.replace(day=1)
+    q = s.query(Billing).filter(Billing.building_id == building_id, Billing.period_start >= first,
+                                Billing.period_start <= _month_end(first))
+    if runs_only:
+        q = q.filter(Billing.kind == "leistungen")
+    out = {}
+    for o in q.order_by(Billing.id):
+        if exclude is not None and o.id == exclude:
+            continue
+        for rp in (o.result or {}).get("parties", []):
+            for l in rp.get("lines", []):
+                if l.get("ref"):
+                    out.setdefault((rp["id"], l["ref"]), o)
+    return out
 
 
 def bill_label(bld) -> str:
@@ -276,8 +315,11 @@ def area_key(parties, selection: Optional[dict] = None) -> dict[int, float]:
     return {p.id: float(p.area) for p in parties if (p.area or 0) > 0 and (not chosen or str(p.id) in chosen)}
 
 
-def recompute(s: Session, b: Billing, daily: bool = True, store: bool = True) -> dict:
+def recompute(s: Session, b: Billing, daily: bool = True, store: bool = True, skip_billed: bool = True) -> dict:
+    """Abrechnung berechnen. ``skip_billed``: Positionen auslassen, die ein Rechnungslauf im selben Monat schon
+    abgerechnet hat (gilt nur ohne eigene Auswahl ``b.pick``)."""
     st = get_settings(s)
+    run, services = b.kind == "leistungen", is_services(s, b)
     db_parties = active_parties(s, b.building_id)
     parties = [
         calc.PartyCfg(id=p.id, name=p.name, meters=list(p.meters or []), is_owner=p.is_owner,
@@ -294,6 +336,8 @@ def recompute(s: Session, b: Billing, daily: bool = True, store: bool = True) ->
     water_parts = water_price_parts(st)
     for a in for_building(s.query(Allocation).filter(Allocation.active.is_(True)), Allocation, b.building_id) \
             .order_by(Allocation.id).all():
+        if run and (a.source_type != "amount" or a.key_type == "entity"):
+            continue  # ohne Messwerte nicht berechenbar
         amount = (b.amounts or {}).get(str(a.id), a.default_amount)
         parts = water_parts if a.source_type == "quantity" and a.price_source == "water" else []
         allocs.append(
@@ -343,18 +387,36 @@ def recompute(s: Session, b: Billing, daily: bool = True, store: bool = True) ->
     extra = {p.id: p for p in db_parties}
     for rp in result["parties"]:
         rp["unit_id"] = extra[rp["id"]].unit_id or ""
-    result["daily"] = daily_report(s, b, st, db_parties, allocs) if daily else {}
+    result["daily"] = daily_report(s, b, st, db_parties, allocs) if daily and not services else {}
     result["landlord"] = {
         k: st[k] for k in ("landlord_name", "landlord_address", "landlord_contact", "landlord_iban",
                            "payment_days", "invoice_text")
     }
     result["building"] = building_info(s, b, st)
-    if result["building"].get("kind") == "leistungen":  # reine Leistungsabrechnung: ohne Strom
+    result["hints"] = []
+    if b.pick:  # ausgewählte Positionen je Partei
+        for rp in result["parties"]:
+            chosen = set(b.pick.get(str(rp["id"])) or [])
+            rp["lines"] = [l for l in rp["lines"] if l["ref"] in chosen]
+    elif skip_billed and b.building_id:
+        done = billed_lines(s, b.building_id, b.period_start, exclude=b.id, runs_only=True)
+        skipped: dict[tuple[str, str], list[str]] = {}
+        for rp in result["parties"]:
+            for l in rp["lines"]:
+                if l["ref"] and (o := done.get((rp["id"], l["ref"]))) is not None:
+                    skipped.setdefault((l["label"], o.title), []).append(rp["name"])
+            rp["lines"] = [l for l in rp["lines"] if not l["ref"] or (rp["id"], l["ref"]) not in done]
+        result["hints"] = [f"„{name}“ ist für {', '.join(who)} schon in „{title}“ berechnet und hier ausgelassen."
+                           for (name, title), who in skipped.items()]
+    extra_rows = calc.extra_lines(b.extras or [], parties, area_key(db_parties), result["warnings"])
+    for rp in result["parties"]:
+        rp["lines"] += extra_rows.get(rp["id"], [])
+    if services:  # reine Leistungsabrechnung: ohne Strom, keine leeren Rechnungen
         for rp in result["parties"]:
             rp["lines"] = [l for l in rp["lines"] if (l.get("group") or "strom") != "strom"]
-            rp["groups"] = [dict(g, label="Leistungen" if g["key"] == "fix" else g["label"])
-                            for g in (rp.get("groups") or []) if g["key"] != "strom"]
+        result["parties"] = [rp for rp in result["parties"] if rp["lines"]]
         result["warnings"] = [w for w in result["warnings"] if not re.search(r"kWh|Börsenpreis|Messwerte", w)]
+    calc.retotal(result, {"fix": "Leistungen"} if services else None)
     result["computed_at"] = datetime.now().isoformat(timespec="seconds")
     if store:
         b.result = result
@@ -366,7 +428,7 @@ def preview_costs(s: Session, building_id: Optional[int]) -> dict:
     Abrechnung des Gebäudes (ohne etwas zu speichern). Ohne Abrechnung: nur Fixkosten und feste Beträge."""
     from datetime import date as _date
 
-    last = s.query(Billing).filter(Billing.building_id == building_id) \
+    last = s.query(Billing).filter(Billing.building_id == building_id, Billing.kind != "leistungen") \
         .order_by(Billing.period_start.desc(), Billing.id.desc()).first() if building_id else None
     if last is not None:
         basis = f"Verbrauchswerte und Beträge der Abrechnung {last.period_start:%m/%Y}" + \
@@ -379,7 +441,7 @@ def preview_costs(s: Session, building_id: Optional[int]) -> dict:
                     values={}, values_meta={}, amounts={})
         basis = "noch keine Abrechnung – verbrauchsabhängige Umlagen ohne Werte (0 €)"
     try:
-        result = recompute(s, b, daily=False, store=False)
+        result = recompute(s, b, daily=False, store=False, skip_billed=False)
     finally:
         if last is None:
             s.expunge(b) if b in s else None
@@ -437,9 +499,10 @@ def send_invoices(s: Session, b: Billing, party_ids: list[int] | None = None,
     bld = s.get(Building, b.building_id) if b.building_id else None
     subject_tpl = (bld.mail_subject if bld and bld.mail_subject else "") or st["mail_subject"]
     body_tpl = (bld.mail_body if bld and bld.mail_body else "") or st["mail_body"]
-    if bld is not None and nm["kind"] != "nebenkosten" and not bld.mail_subject:
+    own = bld is not None and bld.kind == "leistungen"  # eigene Mail-Vorlage passt nur dort zur Leistungsabrechnung
+    if bld is not None and nm["kind"] != "nebenkosten" and not (own and bld.mail_subject):
         subject_tpl = subject_tpl.replace("Nebenkostenabrechnung", nm["title"])
-    if bld is not None and nm["kind"] != "nebenkosten" and not bld.mail_body:
+    if bld is not None and nm["kind"] != "nebenkosten" and not (own and bld.mail_body):
         body_tpl = body_tpl.replace("Nebenkostenabrechnung", nm["title"])
     for rp in (b.result or {}).get("parties", []):
         pid = rp["id"]
@@ -968,11 +1031,34 @@ def _month_end(d):
     return nxt - _td(days=1)
 
 
+def finalize(s: Session, b: Billing, send: bool) -> str:
+    """Abschließen, je nach Einstellung im Portal veröffentlichen und auf Wunsch versenden."""
+    st = get_settings(s)
+    b.status = "final"
+    msg = "abgeschlossen"
+    if st["portal_auto_publish"]:
+        b.published = True
+    s.commit()
+    if send and can_send(st):
+        report = send_invoices(s, b, only_unsent=True)
+        s.commit()
+        ok = sum(1 for _, good, _ in report if good)
+        msg += f", {ok} versendet" + (f", {len(report) - ok} fehlgeschlagen" if len(report) > ok else "")
+    if b.published:
+        try:
+            notify.billing_published(s, b)
+        except Exception:  # noqa: BLE001 – Push darf den Abschluss nie stören
+            pass
+    return msg
+
+
 def recurring_tick(s: Session, today=None) -> list[str]:
     """Gebäude mit „monatlich automatisch“: Abrechnung für den laufenden Monat bzw. Vormonat anlegen (je Monat
-    einmal), berechnen und – falls eingestellt – abschließen und versenden."""
+    einmal), berechnen und – falls eingestellt – abschließen und versenden. Mit gespeicherter Vorlage aus dem
+    Rechnungslauf wird genau diese abgerechnet. Was im Monat schon berechnet ist, wird ausgelassen."""
     from datetime import date as _date, timedelta as _td
 
+    from . import runs
     from .db import Building
 
     today = today or _date.today()
@@ -985,31 +1071,24 @@ def recurring_tick(s: Session, today=None) -> list[str]:
         ym = start.strftime("%Y-%m")
         if (bld.recurring_last or "") >= ym:
             continue
-        exists = s.query(Billing).filter(Billing.building_id == bld.id, Billing.period_start == start).first()
-        if exists is None:
-            st = get_settings(s)
+        exists = s.query(Billing).filter(Billing.building_id == bld.id, Billing.period_start == start,
+                                         Billing.kind != "leistungen").first()
+        b = None
+        if exists is None and bld.run_template:
+            b = runs.create(s, runs.defaults(s, bld, start))
+        elif exists is None:
             b = Billing(values={}, amounts={}, result={}, sent={}, building_id=bld.id, period_start=start,
                         period_end=_month_end(start), title=f"{bill_label(bld)} {start:%m/%Y}", grid_kwh=None,
-                        energy_cost_net=0.0, fixed_cost_net=0.0, spot_price_ct=0.0,
-                        vat_rate=(float(str(st.get("vat_rate") or "19").replace(",", ".")) or 0) / 100)
+                        energy_cost_net=0.0, fixed_cost_net=0.0, spot_price_ct=0.0, vat_rate=_vat(s))
             s.add(b)
             s.flush()
-            recompute(s, b)
+            if not recompute(s, b)["parties"]:  # alles schon im Rechnungslauf berechnet
+                s.delete(b)
+                b = None
+        if b is not None:
             msg = f"{bld.label}: {b.title} angelegt"
             if bld.recurring_send:
-                b.status = "final"
-                if st["portal_auto_publish"]:
-                    b.published = True
-                s.commit()
-                if can_send(st):
-                    report = send_invoices(s, b, only_unsent=True)
-                    ok = sum(1 for _, good, _ in report if good)
-                    msg += f", abgeschlossen, {ok} versendet" + (f", {len(report) - ok} fehlgeschlagen" if len(report) > ok else "")
-                if b.published:
-                    try:
-                        notify.billing_published(s, b)
-                    except Exception:  # noqa: BLE001
-                        pass
+                msg += ", " + finalize(s, b, send=True)
             out.append(msg)
             try:
                 notify.to_admins(s, "push_admin_sent", f"{b.title} erstellt", msg, url=f"/admin/billings/{b.id}",
@@ -1019,3 +1098,7 @@ def recurring_tick(s: Session, today=None) -> list[str]:
         bld.recurring_last = ym
         s.commit()
     return out
+
+
+def _vat(s: Session) -> float:
+    return _num(get_settings(s).get("vat_rate") or "19") / 100

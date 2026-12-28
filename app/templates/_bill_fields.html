@@ -1,21 +1,27 @@
 <div class="grid">
-  {% if buildings and buildings|length > 1 %}
+  {% set is_run = b and b.kind == 'leistungen' %}
+  {% if buildings and buildings|length > 1 and not is_run %}
   <div><label>Gebäude</label><select name="building_id" id="bill-bld" {{ 'disabled' if ro }} required>
     {% if b and not b.building_id %}<option value="">– bitte zuordnen –</option>{% endif %}
     {% for bd in buildings %}<option value="{{ bd.id }}" data-kind="{{ bd.kind or 'nebenkosten' }}" {% if b and b.building_id == bd.id %}selected{% endif %}>{{ bd.label }}{{ ' · Leistungen' if bd.kind == 'leistungen' }}</option>{% endfor %}
   </select></div>
   {% endif %}
   <div><label>Titel</label><input type="text" name="title" value="{{ b.title if b else '' }}" placeholder="Nebenkosten 09/2026" {{ ro }}></div>
+  {% if is_run %}
+  <div><label>Art</label><select name="mode" {{ 'disabled' if ro }}>{% for k, v in modes.items() %}<option value="{{ k }}" {% if b.run_mode == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+  <div><label>Bezeichnung</label><input type="text" name="label" maxlength="60" value="{{ b.run_label }}" {{ ro }}></div>
+  {% else %}
   <div><label>Rechnungsnummer Anbieter</label><input type="text" name="invoice_no" value="{{ b.invoice_no if b else '' }}" {{ ro }}></div>
+  {% endif %}
   <div><label>Zeitraum von</label><input type="date" name="period_start" value="{{ (b.period_start if b else start).isoformat() }}" required {{ ro }}></div>
   <div><label>bis (inklusive)</label><input type="date" name="period_end" value="{{ (b.period_end if b else end).isoformat() }}" required {{ ro }}></div>
 </div>
 {% set cur = (buildings|selectattr('id', 'equalto', b.building_id)|first) if (b and buildings) else (buildings|first if buildings else none) %}
-<div class="strom-fields" {% if cur and cur.kind == 'leistungen' %}hidden{% endif %}>
+<div class="strom-fields" {% if is_run or (cur and cur.kind == 'leistungen') %}hidden{% endif %}>
 <h3>Werte aus der Rechnung</h3>
 <div class="grid">
   <div><label>Netzbezug (kWh)</label><input type="text" name="grid_kwh" value="{{ b.grid_kwh|num(3) if b and b.grid_kwh is not none else '' }}" placeholder="leer = aus Zähler-Entität" {{ ro }}></div>
-  <div><label>Arbeitspreis gesamt netto (€)</label><input type="text" name="energy_cost_net" value="{{ b.energy_cost_net|num(2) if b else '' }}" {% if not (cur and cur.kind == 'leistungen') %}required{% endif %} {{ ro }}></div>
+  <div><label>Arbeitspreis gesamt netto (€)</label><input type="text" name="energy_cost_net" value="{{ b.energy_cost_net|num(2) if b else '' }}" {% if not (is_run or (cur and cur.kind == 'leistungen')) %}required{% endif %} {{ ro }}></div>
   <div><label>Ø Börsenpreis netto (ct/kWh)</label><input type="text" name="spot_price_ct" value="{{ b.spot_price_ct|num(3) if b and b.spot_price_ct else '' }}" placeholder="Monatsdurchschnitt lt. Rechnung" {{ ro }}></div>
   <div><label>Fixkosten Anbieter netto (€)</label><input type="text" name="fixed_cost_net" value="{{ b.fixed_cost_net|num(2) if b else '' }}" placeholder="Grundpreis + Messstelle" {{ ro }}></div>
   <div><label>MwSt. (%)</label><input type="text" name="vat_rate" value="{{ (b.vat_rate*100)|num(0) if b else st.vat_rate }}" {{ ro }}></div>
@@ -28,7 +34,7 @@
 </div>
 <p class="muted">Batteriestrom aus PV = Börsenpreis + PV-Bereitstellungssatz + Batterieverschleißsatz · Graustrom = Börsenpreis + Batterieverschleißsatz.</p>
 </div>
-<p class="muted svc-hint" {% if not (cur and cur.kind == 'leistungen') %}hidden{% endif %}>Leistungsabrechnung ohne Strom: berechnet werden nur die Fixkosten &amp; Umlagen dieses Gebäudes.</p>
+<p class="muted svc-hint" {% if is_run or not (cur and cur.kind == 'leistungen') %}hidden{% endif %}>Leistungsabrechnung ohne Strom: berechnet werden nur die Fixkosten &amp; Umlagen dieses Gebäudes.</p>
 <script>
 (() => { const sel = document.getElementById('bill-bld'); if (!sel) return;
   const box = document.querySelector('.strom-fields'), hint = document.querySelector('.svc-hint');

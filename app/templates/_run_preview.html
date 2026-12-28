@@ -1,0 +1,11 @@
+{% for e in run.errors %}<div class="warn">⚠ {{ e }}</div>{% endfor %}
+{% for w in pv.warnings %}<div class="warn">⚠ {{ w }}</div>{% endfor %}
+<p style="margin-top:0"><b>{{ run.title }} {{ run.start.strftime('%m/%Y') }}</b> <span class="muted">· so steht es auf Rechnung, Mail und im Portal</span></p>
+{% if pv.parties %}
+<table>
+  {% for p in pv.parties %}
+  <tr><td><b>{{ p.name }}</b><br><span class="muted">{% for l in p.lines %}{{ l.label }} {{ l.amount|eur }}{{ ' · ' if not loop.last }}{% endfor %}</span></td><td class="r"><b>{{ p.total|eur }}</b></td></tr>
+  {% endfor %}
+  <tr><td><b>{{ pv.parties|length }} Rechnung{{ 'en' if pv.parties|length != 1 }}</b></td><td class="r"><b data-run-total>{{ pv.charged_total|eur }}</b></td></tr>
+</table>
+{% else %}<p class="muted" style="margin-bottom:0">Noch nichts ausgewählt.</p>{% endif %}

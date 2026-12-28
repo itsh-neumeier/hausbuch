@@ -102,8 +102,16 @@ def invoice_pdf(b: Billing, p: dict) -> bytes:
     return render_pdf(invoice_html(b, p, pdf=True))
 
 
+def _stem(b: Billing) -> str:
+    title = ((b.result or {}).get("building") or {}).get("building_title") or "Nebenkostenabrechnung"
+    return re.sub(r"[^A-Za-z0-9ÄÖÜäöüß_-]+", "_", title).strip("_") or "Abrechnung"
+
+
 def pdf_name(b: Billing, p: dict) -> str:
     safe = re.sub(r"[^A-Za-z0-9ÄÖÜäöüß_-]+", "_", p.get("unit_id") or p["name"]).strip("_")
-    title = ((b.result or {}).get("building") or {}).get("building_title") or "Nebenkostenabrechnung"
-    stem = re.sub(r"[^A-Za-z0-9ÄÖÜäöüß_-]+", "_", title).strip("_") or "Abrechnung"
-    return f"{stem}_{b.period_start:%Y-%m}_{safe}.pdf"
+    return f"{_stem(b)}_{b.period_start:%Y-%m}_{safe}.pdf"
+
+
+def zip_name(b: Billing) -> str:
+    name = f"{_stem(b)}_{b.period_start:%Y-%m}.zip"  # Header sind latin-1
+    return name.encode("latin-1", "ignore").decode("latin-1")

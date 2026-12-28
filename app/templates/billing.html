@@ -4,6 +4,13 @@
 <h1>{{ b.title }} {% if b.status == 'final' %}<span class="badge final">abgeschlossen</span>{% else %}<span class="badge">Entwurf</span>{% endif %}</h1>
 
 {% if r %}
+{% if svc %}
+<div class="kpi">
+  <div><span>Berechnet gesamt</span><b>{{ r.charged_total|eur }}</b></div>
+  <div><span>Rechnungen</span><b>{{ r.parties|length }}</b></div>
+  <div><span>Zeitraum</span><b>{{ b.period_start|de_date }} – {{ b.period_end|de_date }}</b></div>
+</div>
+{% else %}
 <div class="kpi">
   <div><span>Ø Arbeitspreis brutto</span><b>{{ (r.price_gross*100)|num(2) }} ct/kWh</b></div>
   <div><span>Ø Börsenpreis netto</span><b>{{ (r.spot_price*100)|num(2) }} ct/kWh</b></div>
@@ -21,18 +28,20 @@
 </table>
 <p class="muted">Batterieladung aus dem Netz: {{ (r.grey_frac*100)|num(1) }} % der Ladung.</p>
 </div>
+{% endif %}
+{% for h in r.hints or [] %}<p class="muted">ℹ️ {{ h }}</p>{% endfor %}
 {% for w in r.warnings %}<div class="warn">⚠ {{ w }}</div>{% endfor %}
 
 <h2>Ergebnis je Partei</h2>
 <div class="card scroll">
 <table>
-<tr><th>Partei</th><th class="r">kWh</th><th class="r">Strom</th><th class="r">Fixkosten</th><th class="r">Umlagen</th><th class="r">Betrag</th><th></th><th>E-Mail</th></tr>
+<tr><th>Partei</th>{% set has_x = r.parties|map(attribute="groups")|map("default", [])|sum(start=[])|selectattr("key", "equalto", "extra")|list|length > 0 %}{% if not svc %}<th class="r">kWh</th><th class="r">Strom</th>{% endif %}<th class="r">{{ "Leistungen" if svc else "Fixkosten" }}</th><th class="r">Umlagen</th>{% if has_x %}<th class="r">Sonderpositionen</th>{% endif %}<th class="r">Betrag</th><th></th><th>E-Mail</th></tr>
 {% for p in r.parties %}
 <tr>
-  <td>{{ p.name }}{% if p.is_owner %} <span class="muted">(Eigentümer, Rest)</span>{% endif %}</td>
-  <td class="r">{{ p.kwh|num(1) }}</td>
+  <td>{{ p.name }}{% if p.is_owner %} <span class="muted">(Eigentümer{{ '' if svc else ', Rest' }})</span>{% endif %}</td>
+  {% if not svc %}<td class="r">{{ p.kwh|num(1) }}</td>{% endif %}
   {% set gt = {} %}{% for g in (p.groups or []) %}{% set _ = gt.update({g.key: g.total}) %}{% endfor %}
-  <td class="r">{{ gt.get('strom', 0)|eur }}</td><td class="r">{{ gt.get('fix', 0)|eur }}</td><td class="r">{{ gt.get('umlage', 0)|eur }}</td>
+  {% if not svc %}<td class="r">{{ gt.get('strom', 0)|eur }}</td>{% endif %}<td class="r">{{ gt.get('fix', 0)|eur }}</td><td class="r">{{ gt.get('umlage', 0)|eur }}</td>{% if has_x %}<td class="r">{{ gt.get('extra', 0)|eur }}</td>{% endif %}
   <td class="r"><b>{{ p.total|eur }}</b></td>
   <td class="r"><a href="/admin/billings/{{ b.id }}/invoice/{{ p.id }}" target="_blank">Ansicht</a> · <a href="/admin/billings/{{ b.id }}/invoice/{{ p.id }}.pdf" target="_blank">PDF</a></td>
   <td>{% set sx = (b.sent or {}).get(p.id|string) or {} %}{% set cx = contacts.get(p.id, {}) %}
@@ -47,8 +56,8 @@
   </td>
 </tr>
 {% endfor %}
-<tr><td><b>Summe</b></td><td></td><td></td><td></td><td></td><td class="r"><b>{{ r.charged_total|eur }}</b></td><td></td><td></td></tr>
-<tr><td class="muted" colspan="5">Differenz zur Rechnung des Stromanbieters (PV/Batterie, Umlagen, Rundung)</td><td class="r muted">{{ r.difference|eur }}</td><td></td><td></td></tr>
+<tr><td colspan="{{ (3 if svc else 5) + (1 if has_x else 0) }}"><b>Summe</b></td><td class="r"><b>{{ r.charged_total|eur }}</b></td><td></td><td></td></tr>
+{% if not svc %}<tr><td class="muted" colspan="{{ 6 if has_x else 5 }}">Differenz zur Rechnung des Stromanbieters (PV/Batterie, Umlagen, Rundung)</td><td class="r muted">{{ r.difference|eur }}</td><td></td><td></td></tr>{% endif %}
 </table>
 <a class="btn sec" href="/admin/billings/{{ b.id }}/all.zip">Alle PDFs als ZIP</a>
 {% if b.status == 'final' %}
@@ -83,7 +92,6 @@
 {% endif %}
 
 {% set dly = r.daily or {} %}
-{% set svc = ((r.building or {}).get("kind") == "leistungen") %}
 {% if not svc %}
 <h2>Verbrauch je Tag</h2>
 <div class="card">
@@ -124,6 +132,12 @@
 <form method="post">
 <h2>{{ 'Abrechnung' if svc else 'Rechnung des Stromanbieters' }}</h2>
 <div class="card">{% include "_bill_fields.html" %}</div>
+{% if g %}
+<h2>Leistungen je Partei</h2>
+<div class="card"><input type="hidden" name="pick_form" value="1">{% include "_run_grid.html" %}</div>
+{% endif %}
+<h2>Sonderpositionen</h2>
+<div class="card">{% with extras = b.extras or [], parties = extra_parties %}{% include "_extras.html" %}{% endwith %}</div>
 
 {% if not svc %}
 <h2>Verbrauchswerte im Zeitraum</h2>
@@ -160,7 +174,7 @@
 <div style="margin-top:14px">
 {% if b.status != 'final' %}
   <button name="action" value="save">Speichern &amp; neu berechnen</button>
-  {% if ha_configured or st.victron_enabled %}<button class="sec" name="action" value="fetch">Werte laden (Home Assistant / Victron)</button>{% endif %}
+  {% if not svc and (ha_configured or st.victron_enabled) %}<button class="sec" name="action" value="fetch">Werte laden (Home Assistant / Victron)</button>{% endif %}
   <button class="sec" name="action" value="finalize" onclick="return confirm('Abrechnung abschließen? Werte werden eingefroren.')">Abschließen</button>
 {% else %}
   <button class="sec" name="action" value="reopen">Wieder öffnen</button>

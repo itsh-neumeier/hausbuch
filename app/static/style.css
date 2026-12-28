@@ -471,3 +471,12 @@ table.pots tr.grp td{background:var(--bg);font-weight:600;color:var(--muted);fon
   table.pots .f-short{display:block;font-size:.85rem}
   .f-pots.on{display:flex;flex-direction:column}.f-pots .cycle{order:9}
 }
+/* Rechnungslauf */
+.run-grid .cell{display:inline-flex;gap:8px;align-items:center;justify-content:flex-end;margin:0;color:inherit;font-weight:400;white-space:nowrap;cursor:pointer}
+.run-grid .cell input,.extra-for input{width:auto;margin:0}
+.run-grid .done-in{display:block;font-size:12px}
+.extra-row{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 12px;min-width:0}
+.extra-row .grid{margin:0}
+.extra-for{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-top:10px}
+.extra-for label{display:inline-flex;gap:6px;align-items:center;margin:0;color:inherit}
+.extra-for button{margin:0 0 0 auto}

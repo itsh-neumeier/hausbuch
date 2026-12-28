@@ -48,8 +48,8 @@
   <tr><th>Zeitraum</th><th class="r">Verbrauch</th><th class="r">Betrag</th><th></th></tr>
   {% for b, p in rows %}
   <tr>
-    <td>{{ period_text(b) }}</td>
-    <td class="r">{{ p.kwh|num(1) }} kWh</td>
+    <td>{{ period_text(b) }}<br><span class="muted">{{ ((b.result or {}).get("building") or {}).get("building_title") or "Nebenkostenabrechnung" }}</span></td>
+    <td class="r">{% if ((b.result or {}).get('building') or {}).get('kind') == 'leistungen' %}–{% else %}{{ p.kwh|num(1) }} kWh{% endif %}</td>
     <td class="r"><b>{{ p.total|eur }}</b></td>
     <td class="r"><a href="/portal/{{ b.id }}{% if not (me and not me.is_admin) %}?party={{ party.id }}{% endif %}" target="_blank">Ansehen</a> ·
       <a href="/portal/{{ b.id }}.pdf{% if not (me and not me.is_admin) %}?party={{ party.id }}{% endif %}" target="_blank">PDF</a></td>

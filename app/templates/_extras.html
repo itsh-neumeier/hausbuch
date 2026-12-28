@@ -1,0 +1,26 @@
+{# Sonderpositionen: extras, parties, splits, ro. Zeilen kommen über x_idx + x_<feld>_<idx> zurück. #}
+{% macro extra_row(i, x) %}
+<fieldset class="extra-row" data-extra>
+  <input type="hidden" name="x_idx" value="{{ i }}"><input type="hidden" name="x_id_{{ i }}" value="{{ x.id or '' }}">
+  <input type="hidden" name="x_tpl_{{ i }}" value="{{ '1' if x.tpl }}" data-tpl><input type="hidden" name="x_keep_{{ i }}" value="{{ '1' if x.keep }}" data-keep>
+  <div class="grid">
+    <div><label for="xn{{ i }}">Bezeichnung</label><input type="text" id="xn{{ i }}" name="x_name_{{ i }}" maxlength="120" value="{{ x.name or '' }}" placeholder="z. B. Einmalige Bereitstellungsgebühr" data-name {{ ro }}></div>
+    <div><label for="xa{{ i }}">Betrag (€), Gutschrift mit Minus</label><input type="text" id="xa{{ i }}" name="x_amount_{{ i }}" value="{{ x.amount|num(2) if x.amount else '' }}" placeholder="49,90" {{ ro }}></div>
+    <div><label for="xm{{ i }}">Berechnung</label><select id="xm{{ i }}" name="x_mode_{{ i }}" {{ 'disabled' if ro }}>{% for k, v in splits.items() %}<option value="{{ k }}" {% if x.mode == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+  </div>
+  <div class="extra-for"><span class="muted">Für (keine Auswahl = alle):</span>
+    {% for p in parties %}<label><input type="checkbox" name="x_party_{{ i }}" value="{{ p.id }}" {% if p.id in (x.party_ids or []) %}checked{% endif %} {{ 'disabled' if ro }}> {{ p.name }}</label>{% endfor %}
+    {% if x.tpl %}<span class="badge">aus der Vorlage</span>{% endif %}
+    {% if not ro %}<button type="button" class="sec" data-extra-del>Entfernen</button>{% endif %}
+  </div>
+</fieldset>
+{% endmacro %}
+<input type="hidden" name="extras_form" value="1">
+<div data-extras>
+  {% for x in extras %}{{ extra_row(loop.index0, x) }}{% endfor %}
+</div>
+{% if ro %}{% if not extras %}<p class="muted" style="margin:0">Keine Sonderpositionen.</p>{% endif %}{% else %}
+<template id="extra-tpl">{{ extra_row('__i__', {}) }}</template>
+<button type="button" class="sec" data-extra-add>+ Sonderposition</button>
+{% endif %}
+<script src="/static/run.js?v={{ app_version }}" defer></script>
