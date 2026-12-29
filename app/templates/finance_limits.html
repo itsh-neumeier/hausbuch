@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Limits festlegen{% endblock %}
+{% block content %}
+{% set fin_title = 'Limits festlegen' %}
+{% set fin_sub = 'pro Finanzmonat, für das Hauptkonto' %}
+{% include "_fin_head.html" %}
+<form method="post" action="/admin/finanzen/limits" id="limits" data-income="{{ x.income }}" data-transfers="{{ x.transfers }}">
+<div class="f-dash">
+  <section class="f-main">
+    {% for kind, title in [('variabel', 'Laufende Ausgaben'), ('fix', 'Fixkosten')] %}
+    <div class="card scroll"><h2>{{ title }}</h2>
+      <table><tr><th>Kategorie</th><th class="r">Ø {{ x.past|length }} Mon.</th><th class="r">letzter</th><th class="r">Limit €</th></tr>
+      {% for r in x.rows[kind] %}<tr>
+        <td><label for="l{{ r.cat.id }}" class="f-llabel"><i class="dot" style="background:{{ r.cat.color }}"></i> {{ r.cat.name }}</label></td>
+        <td class="r">{{ r.avg|num(0) }}</td><td class="r">{{ r['last']|num(0) }}</td>
+        <td class="r f-lcell"><input id="l{{ r.cat.id }}" type="text" inputmode="decimal" name="limit_{{ r.cat.id }}" data-kind="{{ kind }}" value="{{ r.value|num(2 if r.value % 1 else 0) if r.value else '' }}" placeholder="kein Limit">
+          {% if not r.cat.budget and r.proposal %}<span class="badge">Vorschlag</span>{% elif r.cat.budget and r.proposal and r.proposal != r.cat.budget %}<button type="button" class="linkbtn" data-set="{{ r.proposal|num(0) }}">Vorschlag {{ r.proposal|num(0) }}</button>{% endif %}</td>
+      </tr>{% endfor %}</table>
+      <p class="muted">{% if kind == 'fix' %}Vorschlag: teuerster der letzten Monate, weil Beiträge oft nur alle paar Monate abgebucht werden.{% else %}Vorschlag: Durchschnitt, auf 10 € aufgerundet. Leer = kein Limit.{% endif %}</p>
+    </div>
+    {% endfor %}
+    <div><button>Limits speichern</button></div>
+  </section>
+  <aside class="f-side"><div class="card f-calc f-sticky">
+    <h2>Geht das auf?</h2>
+    <div class="f-kv"><span>Einnahmen Ø</span><b>{{ x.income|eur }}</b></div>
+    <div class="f-kv"><span>Rücklagen &amp; eigene Konten Ø</span><b>{{ x.transfers|eur }}</b></div>
+    <div class="f-kv"><span>Limits Fixkosten</span><b data-sum="fix"></b></div>
+    <div class="f-kv"><span>Limits laufende Ausgaben</span><b data-sum="variabel"></b></div>
+    <div class="f-kv sum"><span>bleibt übrig</span><b data-sum="rest"></b></div>
+    <button>Limits speichern</button>
+    <p class="muted">Gespeichert wird, was in den Feldern steht, auch die Vorschläge.{% if x.past %} Grundlage: {{ x.past[-1].start.strftime('%d.%m.%Y') }} bis {{ x.past[0].end.strftime('%d.%m.%Y') }}.{% endif %}</p>
+  </div></aside>
+</div>
+</form>
+<script>
+(() => { const f = document.getElementById('limits'), out = k => f.querySelector('[data-sum=' + k + ']');
+  const num = v => { v = v.trim(); if (v.includes(',')) v = v.replace(/\./g, '').replace(',', '.'); return parseFloat(v) || 0; };
+  const eur = v => v.toLocaleString('de-DE', {style: 'currency', currency: 'EUR'});
+  const calc = () => { let rest = +f.dataset.income + +f.dataset.transfers;
+    for (const k of ['fix', 'variabel']) { const s = [...f.querySelectorAll('[data-kind=' + k + ']')].reduce((a, i) => a + num(i.value), 0); out(k).textContent = eur(-s); rest -= s; }
+    out('rest').textContent = eur(rest); out('rest').className = rest < 0 ? 'neg' : 'pos'; };
+  f.addEventListener('input', calc);
+  f.addEventListener('click', e => { const b = e.target.closest('[data-set]'); if (b) { b.parentElement.querySelector('input').value = b.dataset.set; calc(); } });
+  calc(); })();
+</script>
+{% endblock %}

@@ -50,7 +50,8 @@
     {{ nav_link('/admin/finanzen/umsaetze', 'Umsätze') }}
     {{ nav_link('/admin/finanzen/zahlung', 'Zahlungen') }}{% endif %}
     {{ nav_link('/admin/reserves', 'Rücklagen') }}
-    {% if is_super_nav %}{{ nav_link('/admin/finanzen/budget', 'Budget') }}
+    {% if is_super_nav %}{{ nav_link('/admin/finanzen/monat', 'Monatsübersicht') }}
+    {{ nav_link('/admin/finanzen/budget', 'Budget') }}
     {{ nav_link('/admin/pruefung', 'Kassenprüfung') }}
     {{ nav_link('/admin/bank', 'Einstellungen') }}{% endif %}
   </div></details>

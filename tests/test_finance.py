@@ -42,6 +42,7 @@ def test_spielraum_budgets_recurring_and_rules():
             b = s.query(Building).first()
             b.account_name = b.reserve_name = "Timo Muster"
             b.account_iban, b.reserve_iban = GIRO, RESERVE
+            save_settings(s, {"fin_cycle": "monat"})
             s.commit()
         r = c.post("/admin/finanzen/import", files={"file": ("h.xml", camt_named(GIRO, entries, ("2026-11-10", 400.0)),
                                                             "application/xml")})
@@ -59,12 +60,16 @@ def test_spielraum_budgets_recurring_and_rules():
             assert exp["Gehalt"]["amount"] == 2500.0 and exp["Gehalt"]["due"] == date(2026, 11, 28)
             assert exp["Rücklagen (Umbuchung)"]["amount"] == -50.0 and "Kredit & Finanzierung" not in exp  # schon gebucht
             assert d["balance"] == 400.0 and d["low"] == 350.0 and d["room"] == 250.0  # Puffer 100
-        assert "Budget(s) aus dem Durchschnitt" in c.post("/admin/finanzen/suggest", data={}).text
         with SessionLocal() as s:  # Vorschlag hängt vom Stichtag ab → fest auf den 12.11. rechnen
             for cat in s.query(FinCategory):
                 cat.budget = 0
             s.commit()
-            finance.suggest_budgets(s, date(2026, 11, 12))
+            x = finance.limit_rows(s, date(2026, 11, 12))
+            props = {r["cat"].name: r["proposal"] for k in x["rows"].values() for r in k}
+            assert props["Lebensmittel"] == 200 and props["Drogerie & Apotheke"] == 40 and props["Kredit & Finanzierung"] == 850
+            assert "Rücklagen (Umbuchung)" not in props and x["income"] == 2500 and x["transfers"] == -50
+            data = {f"limit_{r['cat'].id}": str(r["proposal"]) for r in x["rows"]["variabel"]}
+        assert "Limits gespeichert" in c.post("/admin/finanzen/limits", data=data).text
         with SessionLocal() as s:
             d = finance.overview(s, date(2026, 11, 12))
             leb = next(b for b in d["budgets"] if b["cat"].name == "Lebensmittel")

@@ -9,7 +9,8 @@
   ('/admin/finanzen/umsaetze', 'Umsätze', 'list', fp.startswith(('/admin/finanzen/umsaetze', '/admin/finanzen/konto'))),
   ('/admin/finanzen/zahlung', 'Zahlungen', 'send', fp.startswith(('/admin/finanzen/zahlung', '/admin/finanzen/freigabe'))),
   ('/admin/reserves', 'Rücklagen', 'pot', fp.startswith('/admin/reserves')),
-  ('/admin/finanzen/budget', 'Budget', 'chart', fp.startswith('/admin/finanzen/budget')),
+  ('/admin/finanzen/monat', 'Monat', 'chart', fp.startswith('/admin/finanzen/monat')),
+  ('/admin/finanzen/budget', 'Budget', 'save', fp.startswith(('/admin/finanzen/budget', '/admin/finanzen/limits'))),
   ('/admin/pruefung', 'Prüfung', 'shield', fp.startswith('/admin/pruefung')),
   ('/admin/bank', 'Einstellungen', 'gear', fin_set)] %}
 <div class="f-head">

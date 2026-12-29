@@ -180,6 +180,11 @@ def span(zeit: str, today: Optional[date] = None) -> tuple[Optional[date], Optio
         if 1 <= mo <= 12:
             nxt = date(y + mo // 12, mo % 12 + 1, 1)
             return date(y, mo, 1), nxt - timedelta(days=1)
+    if m := re.fullmatch(r"(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})", zeit or ""):  # Finanzmonat: von_bis
+        try:
+            return date.fromisoformat(m[1]), date.fromisoformat(m[2])
+        except ValueError:
+            pass
     days = int(zeit) if (zeit or "").isdigit() else 90
     return (today - timedelta(days=min(days, 36500)), None) if days else (None, None)
 
@@ -318,6 +323,7 @@ def _txn_page(request: Request, s: Session, iban: str, q: str, tage: str, art: s
     finance.seed(s)
     matcher = finance.Matcher(s)
     start, end = span(tage)
+    rng = f"{start:%d.%m.%Y} bis {end:%d.%m.%Y}" if "_" in tage and start and end else ""
     rows = txn_rows(s, iban, start, end, q, art, kat, matcher)
     n = max(PAGE, min(n, 5000))
     params = {k: v for k, v in (("q", q), ("tage", tage), ("art", art), ("kat", kat or "")) if v}
@@ -325,7 +331,7 @@ def _txn_page(request: Request, s: Session, iban: str, q: str, tage: str, art: s
     link = lambda **kw: base + (("?" + urlencode(p)) if (p := {k: v for k, v in {**params, **kw}.items() if v}) else "")  # noqa: E731
     total = s.query(AccountTxn.id).filter(*([AccountTxn.account_iban == iban] if iban else [])).first() is not None
     return _page(request, "umsaetze.html", acct=acct, accs=accs, groups=by_day(rows[:n]), sums=sums(rows, bool(iban)),
-                 shown=min(n, len(rows)), q=q, tage=tage, art=art, kat=matcher.by_id.get(kat), total=total, link=link,
+                 shown=min(n, len(rows)), q=q, tage=tage, rng=rng, art=art, kat=matcher.by_id.get(kat), total=total, link=link,
                  base=base, months=month_options(s, iban), cats=matcher.cats, fmt_iban=sepa.format_iban, more=n + PAGE,
                  query=urlencode({**params, **({"konto": iban} if iban else {})}), bank_refresh=refresh_info(s), here=link())
 

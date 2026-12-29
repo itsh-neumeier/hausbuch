@@ -484,3 +484,25 @@ table.pots tr.grp td{background:var(--bg);font-weight:600;color:var(--muted);fon
 [data-party][hidden]{display:none}
 .extra-for label{display:inline-flex;gap:6px;align-items:center;margin:0;color:inherit}
 .extra-for button{margin:0 0 0 auto}
+/* Monatsübersicht und Limits */
+.f-monthnav{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin:0 0 14px}
+.f-monthnav form,.f-monthnav .btn{margin:0}.f-monthnav select{width:auto;font-weight:600}
+.f-monthnav .off{opacity:.35}
+.f-group{margin:18px 0 0;font-size:.9rem;color:var(--muted)}
+.f-mrow{border-bottom:1px solid var(--line)}
+.f-mrow>summary{display:grid;grid-template-columns:minmax(150px,1.3fr) 190px minmax(80px,1.5fr) 190px;gap:4px 16px;align-items:center;padding:11px 4px;cursor:pointer;list-style:none;font-variant-numeric:tabular-nums}
+.f-mrow>summary::-webkit-details-marker{display:none}
+.f-mrow>summary:hover{background:color-mix(in srgb,var(--accent) 6%,transparent)}
+.f-mrow .f-bname::before{content:"▸";display:inline-block;width:1em;color:var(--muted);font-weight:400}
+.f-mrow[open] .f-bname::before{content:"▾"}
+.f-payees{padding:2px 4px 10px 1.6em}
+.f-payees p{margin:8px 0 0}
+.f-matrix td,.f-matrix th{font-variant-numeric:tabular-nums;white-space:nowrap}
+.f-matrix tr.sum td{border-top:2px solid var(--line)}
+.f-llabel{margin:0;color:inherit;font-size:inherit}
+.f-nolimit{font-size:.85rem}
+.f-lcell{white-space:nowrap}.f-lcell input{width:110px;text-align:right;margin:0}
+.f-lcell .badge,.f-lcell .linkbtn{display:block;width:max-content;margin:4px 0 0 auto}
+.linkbtn{background:none;border:0;padding:0;color:var(--accent);font-size:.85rem;cursor:pointer}
+@media (min-width:861px){.f-sticky{position:sticky;top:calc(var(--head-h,56px) + 12px)}}
+@media (max-width:700px){.f-lcell input{width:82px;padding-left:6px;padding-right:8px}.f-llabel{overflow-wrap:anywhere;hyphens:auto}.f-llabel .dot{display:none}.f-mrow>summary{grid-template-columns:minmax(0,1fr) auto}.f-mrow .f-bar{grid-column:1}.f-mrow .f-brest{font-size:.85rem}.f-mrow .f-bnum{text-align:right}.f-mrow .f-long{display:none}}

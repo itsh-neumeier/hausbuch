@@ -215,17 +215,74 @@ def _add_months(d: date, n: int) -> date:
     return date(d.year + y, m + 1, min(d.day, last))
 
 
-def period(s: Session, today: date, txns: list, matcher: Matcher) -> tuple[date, date, str]:
-    """Kalendermonat oder vom letzten Gehaltseingang bis zum Tag vor dem nächsten."""
-    if get_settings(s).get("fin_period") == "gehalt":
-        salary = [t.booking_date for t in txns if t.amount > 0 and t.booking_date and t.booking_date <= today
-                  and (c := matcher.category(t)) is not None and c.name == "Gehalt"]
-        if salary:
-            start = max(salary)
-            if start > today - timedelta(days=40):
-                return start, _add_months(start, 1) - timedelta(days=1), "seit Gehaltseingang"
-    start = today.replace(day=1)
-    return start, _add_months(start, 1) - timedelta(days=1), "Kalendermonat"
+MONTHS = ["", "Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
+          "November", "Dezember"]
+
+
+@dataclass(frozen=True)
+class Period:
+    """Finanzmonat. Von Gehalt zu Gehalt heißt er nach dem Monat, in dem der größte Teil liegt (25.12.–24.01. = Januar)."""
+
+    start: date
+    end: date
+
+    @property
+    def _mid(self) -> date:
+        return self.start + timedelta(days=15)
+
+    @property
+    def key(self) -> str:
+        return f"{self._mid:%Y-%m}"
+
+    @property
+    def label(self) -> str:
+        return f"{MONTHS[self._mid.month]} {self._mid.year}"
+
+    @property
+    def short(self) -> str:
+        return f"{self._mid:%m/%y}"
+
+    @property
+    def span(self) -> str:
+        return f"{self.start:%d.%m.} bis {self.end:%d.%m.%Y}"
+
+    @property
+    def query(self) -> str:
+        """Zeitraum für die Umsatzansicht (konten.span)."""
+        return f"{self.start}_{self.end}"
+
+    def has(self, d: Optional[date]) -> bool:
+        return d is not None and self.start <= d <= self.end
+
+
+def cycle_day(st: dict) -> int:
+    """Tag, an dem der Finanzmonat beginnt; 0 = Kalendermonat."""
+    if st.get("fin_cycle") != "gehalt":
+        return 0
+    day = str(st.get("fin_day") or "")
+    return min(max(int(day), 1), 31) if day.isdigit() else 25
+
+
+def periods(s: Session, today: date, txns: list, matcher: Matcher) -> list[Period]:
+    """Finanzmonate vom ältesten Umsatz bis heute, neuester zuerst.
+
+    Beginn ist der Gehaltstag. Kommt das Gehalt bis zu 5 Tage früher (Wochenende, Feiertag) oder einen Tag später,
+    zählt der Eingang; ein zweites Gehalt danach (z. B. am 27.) beginnt keinen neuen Monat."""
+    day = cycle_day(get_settings(s))
+    dates = [t.booking_date for t in txns if t.booking_date]
+    first = min([*dates, today])
+    salary = sorted({t.booking_date for t in txns if t.amount > 0 and t.booking_date and t.booking_date <= today
+                     and (c := matcher.category(t)) is not None and c.kind == "einnahme"
+                     and re.search("gehalt|lohn", c.name, re.I)}) if day else []
+    starts = []
+    m = _add_months(first.replace(day=1), -1)
+    while m <= _add_months(today.replace(day=1), 2):
+        nominal = min(m + timedelta(days=max(day, 1) - 1), _add_months(m, 1) - timedelta(days=1))
+        hit = [d for d in salary if nominal - timedelta(days=5) <= d <= nominal + timedelta(days=1)]
+        starts.append(hit[0] if hit else nominal)
+        m = _add_months(m, 1)
+    out = [Period(a, b - timedelta(days=1)) for a, b in zip(starts, starts[1:])]
+    return [p for p in reversed(out) if p.start <= today and p.end >= first]
 
 
 def _key(t: FinTxn) -> str:
@@ -281,7 +338,9 @@ def overview(s: Session, today: Optional[date] = None) -> dict:
     matcher = Matcher(s)
     txns = s.query(FinTxn).filter(FinTxn.account_iban == iban).order_by(FinTxn.booking_date, FinTxn.id).all() if iban else []
     bal = s.query(FinBalance).filter(FinBalance.account_iban == iban).order_by(FinBalance.day.desc()).first() if iban else None
-    start, end, mode = period(s, today, txns, matcher)
+    months = periods(s, today, txns, matcher)
+    cur = months[0]
+    start, end = cur.start, cur.end
     as_of = bal.day if bal else (max((t.booking_date for t in txns if t.booking_date and not t.pending), default=today))
     pending = [t for t in txns if t.pending]
     pending_sum = round(sum(t.amount for t in pending), 2)
@@ -293,20 +352,22 @@ def overview(s: Session, today: Optional[date] = None) -> dict:
     for t in in_period:
         c = matcher.category(t)
         spent[c.id if c else 0] += t.amount
-    hist_start = _add_months(start.replace(day=1), -3)
+    first = min((t.booking_date for t in txns if t.booking_date), default=today)
+    past = [p for p in months[1:4] if p.start >= first] or months[1:2]  # bis zu 3 volle Finanzmonate
+    hist_start = past[-1].start if past else start
     hist = defaultdict(float)
     for t in txns:
-        if t.booking_date and hist_start <= t.booking_date < start.replace(day=1):
+        if t.booking_date and hist_start <= t.booking_date < start:
             c = matcher.category(t)
             hist[c.id if c else 0] += t.amount
-    budgets = []
+    budgets, fixed = [], []
     for c in cats:
-        if c.kind != "variabel":
+        if c.kind not in ("variabel", "fix") or (c.kind == "fix" and (not c.budget or is_transfer_cat(c))):
             continue
         used = round(-spent.get(c.id, 0.0), 2) + 0.0  # + 0.0: keine „-0,00 €“
-        avg = round(-hist.get(c.id, 0.0) / 3, 2) + 0.0
+        avg = round(-hist.get(c.id, 0.0) / max(len(past), 1), 2) + 0.0
         rest = round((c.budget or 0) - used, 2) if c.budget else None
-        budgets.append({"cat": c, "used": used, "avg": avg, "rest": rest,
+        (budgets if c.kind == "variabel" else fixed).append({"cat": c, "used": used, "avg": avg, "rest": rest,
                         "pct": min(100, round(used / c.budget * 100)) if c.budget else 0})
 
     # erwartete Eingänge/Fixkosten bis Periodenende (ab Stand des Kontoauszugs)
@@ -352,8 +413,8 @@ def overview(s: Session, today: Optional[date] = None) -> dict:
             u["example"] = t
     top_unc = sorted(uncategorized.values(), key=lambda u: u["sum"])[:15]
     return {
-        "iban": iban, "balance": balance, "as_of": as_of, "pending_sum": pending_sum, "pending_count": len(pending), "start": start, "end": end, "mode": mode,
-        "budgets": budgets, "expected": expected, "exp_in": round(sum(e["amount"] for e in expected if e["amount"] > 0), 2),
+        "iban": iban, "balance": balance, "as_of": as_of, "pending_sum": pending_sum, "pending_count": len(pending), "start": start, "end": end, "period": cur, "periods": months,
+        "budgets": budgets, "fixed": fixed, "expected": expected, "exp_in": round(sum(e["amount"] for e in expected if e["amount"] > 0), 2),
         "exp_out": round(sum(e["amount"] for e in expected if e["amount"] < 0), 2), "low": low, "low_day": low_day,
         "proj_end": round(proj - budget_rest, 2) if proj is not None else None, "buffer": buffer, "room": room,
         "free": free, "budget_rest": budget_rest, "per_day": round(room / days_left, 2) if room is not None else None,
@@ -373,14 +434,14 @@ def budget_alerts(s: Session, today: Optional[date] = None) -> int:
         return 0
     data = overview(s, today)
     sent = set(filter(None, (get_settings(s).get("fin_alerts_sent") or "").split(",")))
-    period = f"{data['start']:%Y-%m-%d}"
+    period = data["period"].key
     subs = notify.subs_for_users(s, [u.id for u in s.query(User).filter(User.role == "superadmin", User.active.is_(True))])
     n = 0
-    for b in data["budgets"]:
+    for b in data["budgets"] + data["fixed"]:
         c = b["cat"]
         if not c.budget:
             continue
-        level = 100 if b["used"] > c.budget else 80 if b["used"] >= 0.8 * c.budget else 0
+        level = 100 if b["used"] > c.budget else 80 if b["used"] >= 0.8 * c.budget and c.kind == "variabel" else 0
         key = f"{period}:{c.id}:{level}"
         if not level or key in sent:
             continue
@@ -403,17 +464,125 @@ def _eur(x: float) -> str:
     return f"{x:,.2f} €".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-def suggest_budgets(s: Session, today: Optional[date] = None, only_empty: bool = True) -> int:
-    """Budget = Durchschnitt der letzten 3 vollen Monate (auf 10 € aufgerundet)."""
+# --------------------------------------------------------------------------- Monatsübersicht
+def is_transfer_cat(c: Optional[FinCategory]) -> bool:
+    return c is not None and any(r.field == "reserve" for r in parse_rules(c.rules))
+
+
+def bucket(t: FinTxn, c: Optional[FinCategory], own: set) -> str:
+    """ein | aus | um (Rücklagen und eigene Konten – kein Verbrauch) | ignoriert"""
+    if c is not None and c.kind == "ignorieren":
+        return "ignoriert"
+    if is_transfer_cat(c) or (c is None and sepa.normalize_iban(t.iban) in own):
+        return "um"
+    if c is not None:
+        return "ein" if c.kind == "einnahme" else "aus"
+    return "ein" if t.amount > 0 else "aus"
+
+
+def _payees(items: list) -> list[dict]:
+    """Umsätze je Empfänger zusammengefasst, größte Beträge zuerst."""
+    rows: dict[str, dict] = {}
+    for t in items:
+        k = norm(t.name).strip() or norm(t.purpose).strip()[:30]
+        r = rows.setdefault(k, {"name": t.name or t.purpose[:60] or "ohne Namen", "sum": 0.0, "n": 0, "last": None})
+        r["sum"] = round(r["sum"] + t.amount, 2)
+        r["n"] += 1
+        r["last"] = max(filter(None, (r["last"], t.booking_date)), default=None)
+    return sorted(rows.values(), key=lambda r: -abs(r["sum"]))
+
+
+def month_report(s: Session, key: str = "", today: Optional[date] = None, columns: int = 6) -> dict:
+    """Was wurde im Finanzmonat wo ausgegeben: je Kategorie mit Empfängern, Limit, Vormonat und Verlauf."""
+    from .konten import own_ibans
+
+    seed(s)
+    today = today or date.today()
+    iban = finance_iban(s)
+    matcher = Matcher(s)
+    txns = s.query(FinTxn).filter(FinTxn.account_iban == iban, FinTxn.booking_date.isnot(None)) \
+        .order_by(FinTxn.booking_date, FinTxn.id).all() if iban else []
+    months = periods(s, today, txns, matcher)
+    i = next((n for n, p in enumerate(months) if p.key == key), 0)
+    cur = months[i]
+    shown = months[i:i + columns]
+    own = own_ibans(s) | reserve_ibans(s)
+    cells: dict = defaultdict(lambda: defaultdict(float))  # Kategorie-ID (0 = ohne) → Zeitraum → ausgegeben
+    totals = {p.key: {"ein": 0.0, "aus": 0.0, "um": 0.0} for p in shown}
+    mine: dict = {"ein": [], "aus": defaultdict(list), "um": []}
+    for t in txns:
+        p = next((p for p in shown if p.has(t.booking_date)), None)
+        if p is None:
+            continue
+        c = matcher.category(t)
+        b = bucket(t, c, own)
+        if b == "ignoriert":
+            continue
+        totals[p.key][b] += t.amount
+        cid = c.id if c else 0
+        if b == "aus":
+            cells[cid][p.key] -= t.amount
+        if p is cur:
+            (mine["aus"][cid] if b == "aus" else mine[b]).append(t)
+    for v in totals.values():
+        for k in v:
+            v[k] = round(v[k], 2) + 0.0
+        v["rest"] = round(v["ein"] + v["aus"] + v["um"], 2) + 0.0
+    prev = shown[1] if len(shown) > 1 else None
+    rows = []
+    for cid, per in cells.items():
+        c = matcher.by_id.get(cid)
+        used = round(per.get(cur.key, 0.0), 2) + 0.0
+        limit = (c.budget or 0.0) if c else 0.0
+        rows.append({"cat": c, "used": used, "limit": limit, "rest": round(limit - used, 2) if limit else None,
+                     "pct": min(100, max(0, round(used / limit * 100))) if limit else 0,
+                     "prev": round(per.get(prev.key, 0.0), 2) + 0.0 if prev else None,
+                     "by": {p.key: round(per.get(p.key, 0.0), 2) + 0.0 for p in shown},
+                     "payees": _payees(mine["aus"][cid]) if cid in mine["aus"] else [], "n": len(mine["aus"].get(cid, []))})
+    rows.sort(key=lambda r: -r["used"])
+    big = sorted((t for items in mine["aus"].values() for t in items if t.amount < 0), key=lambda t: t.amount)[:8]
+    return {"iban": iban, "cur": cur, "months": months, "newer": months[i - 1] if i else None,
+            "older": months[i + 1] if i + 1 < len(months) else None, "running": i == 0 and cur.end >= today,
+            "rows": rows, "shown": shown, "totals": totals, "sum": totals[cur.key], "count": len(txns),
+            "income": _payees(mine["ein"]), "transfers": _payees(mine["um"]), "big": big, "matcher": matcher,
+            "over": [r for r in rows if r["rest"] is not None and r["rest"] < 0]}
+
+
+def limit_rows(s: Session, today: Optional[date] = None) -> dict:
+    """Alle Ausgaben-Kategorien mit Durchschnitt, letztem vollen Monat und Vorschlag fürs Limit."""
+    from .konten import own_ibans
+
+    today = today or date.today()
     data = overview(s, today)
-    n = 0
-    for b in data["budgets"]:
-        c = b["cat"]
-        if b["avg"] > 0 and (not only_empty or not c.budget):
-            c.budget = float(int((b["avg"] + 9.99) // 10 * 10))
-            n += 1
-    s.commit()
-    return n
+    first = min((t.booking_date for t in s.query(FinTxn).filter(FinTxn.account_iban == data["iban"]) if t.booking_date),
+                default=today)
+    past = [p for p in data["periods"][1:4] if p.start >= first] or data["periods"][1:2]
+    own = own_ibans(s) | reserve_ibans(s)
+    use: dict = defaultdict(lambda: defaultdict(float))
+    flow = {"ein": 0.0, "um": 0.0}
+    for t in s.query(FinTxn).filter(FinTxn.account_iban == data["iban"], FinTxn.booking_date.isnot(None)):
+        p = next((p for p in past if p.has(t.booking_date)), None)
+        if p is None:
+            continue
+        c = data["matcher"].category(t)
+        b = bucket(t, c, own)
+        if b in flow:
+            flow[b] += t.amount
+        elif b == "aus" and c is not None:
+            use[c.id][p.key] -= t.amount
+    n = max(len(past), 1)
+    up = lambda x: float(int((x + 9.99) // 10 * 10)) if x > 0 else 0.0  # noqa: E731
+    rows = {"variabel": [], "fix": []}
+    for c in data["cats"]:
+        if c.kind not in rows or is_transfer_cat(c):
+            continue
+        vals = [use[c.id].get(p.key, 0.0) for p in past]
+        # Fixkosten schwanken nach Fälligkeit (Quartal, Jahr): höchster Monat statt Durchschnitt
+        proposal = up(max(vals, default=0) if c.kind == "fix" else sum(vals) / n)
+        rows[c.kind].append({"cat": c, "avg": round(sum(vals) / n, 2) + 0.0, "last": round(vals[0], 2) + 0.0 if vals else 0.0,
+                             "proposal": proposal, "value": c.budget or proposal})
+    return {"rows": rows, "past": past, "income": round(flow["ein"] / n, 2), "transfers": round(flow["um"] / n, 2) + 0.0,
+            "iban": data["iban"], "count": data["count"]}
 
 
 def remember_rule(cat: FinCategory, t: FinTxn) -> str:
@@ -454,7 +623,36 @@ def finance_page(request: Request, show: str = "", s: Session = Depends(get_sess
         return _redirect(f"/admin/finanzen/konto/{data['iban']}?art=offen" if data["iban"] else "/admin/finanzen/umsaetze")
     due = round((data["low"] or 0) - (data["balance"] or 0) - data["pending_sum"], 2) if data["low"] is not None else 0.0
     return _page(request, "finance.html", bank_refresh=refresh_info(s), d=data, due_before_low=due,
-                 month=f"{data['start']:%Y-%m}" if data["start"].day == 1 else "31", colors=COLORS)
+                 month=data["period"].query, colors=COLORS)
+
+
+@router.get("/admin/finanzen/monat", response_class=HTMLResponse)
+def month_page(request: Request, m: str = "", s: Session = Depends(get_session)):
+    """Monatsübersicht: was wurde wo ausgegeben, je Kategorie und Empfänger, mit Verlauf."""
+    from .banking import refresh_info
+
+    return _page(request, "finance_month.html", bank_refresh=refresh_info(s), r=month_report(s, m),
+                 here=f"/admin/finanzen/monat?m={m}" if re.fullmatch(r"\d{4}-\d{2}", m) else "/admin/finanzen/monat")
+
+
+@router.get("/admin/finanzen/limits", response_class=HTMLResponse)
+def limits_page(request: Request, s: Session = Depends(get_session)):
+    return _page(request, "finance_limits.html", x=limit_rows(s))
+
+
+@router.post("/admin/finanzen/limits")
+async def limits_save(request: Request, s: Session = Depends(get_session)):
+    """Alle Limits auf einmal speichern (leer oder 0 = kein Limit)."""
+    from .render import parse_float
+
+    form = await request.form()
+    n = 0
+    for c in s.query(FinCategory):
+        if f"limit_{c.id}" in form:
+            c.budget = round(max(parse_float(form.get(f"limit_{c.id}")) or 0.0, 0.0), 2)
+            n += bool(c.budget)
+    s.commit()
+    return _redirect("/admin/finanzen/budget", f"{n} Limits gespeichert")
 
 
 @router.get("/admin/finanzen/einstellungen", response_class=HTMLResponse)
@@ -559,25 +757,20 @@ async def finance_budget(request: Request, cid: int, s: Session = Depends(get_se
     return _redirect("/admin/finanzen/budget#budgets", msg)
 
 
-@router.post("/admin/finanzen/suggest")
-async def finance_suggest(request: Request, s: Session = Depends(get_session)):
-    form = await request.form()
-    n = suggest_budgets(s, only_empty=not form.get("all"))
-    return _redirect("/admin/finanzen/budget", f"{n} Budget(s) aus dem Durchschnitt der letzten 3 Monate gesetzt")
-
-
 @router.post("/admin/finanzen/settings")
 async def finance_settings(request: Request, s: Session = Depends(get_session)):
     form = await request.form()
     iban = sepa.normalize_iban(str(form.get("fin_iban", "")))
     if iban and not sepa.iban_ok(iban):
         return _redirect("/admin/finanzen/einstellungen", f"IBAN {iban} ist ungültig.")
+    raw = str(form.get("fin_day", "25")).strip().rstrip(".")
+    day = min(max(int(raw), 1), 31) if raw.isdigit() else 25
     buffer = str(form.get("fin_buffer", "0")).replace(",", ".").strip()
     try:
         buffer = f"{max(float(buffer or 0), 0):.2f}"
     except ValueError:
         buffer = "0"
-    save_settings(s, {"fin_iban": iban, "fin_period": "gehalt" if form.get("fin_period") == "gehalt" else "monat",
-                      "fin_buffer": buffer})
+    save_settings(s, {"fin_iban": iban, "fin_cycle": "gehalt" if form.get("fin_cycle") == "gehalt" else "monat",
+                      "fin_day": str(day), "fin_buffer": buffer})
     s.commit()
     return _redirect("/admin/finanzen/einstellungen", "Einstellungen gespeichert")

@@ -23,6 +23,7 @@
 <form method="get" action="{{ base }}" class="f-filter">
   <label class="f-search">{{ icon('search', 18) }}<input type="search" name="q" value="{{ q }}" placeholder="Name, Zweck, IBAN oder Betrag" aria-label="Umsätze durchsuchen"></label>
   <select name="tage" aria-label="Zeitraum" onchange="this.form.submit()">
+    {% if rng %}<option value="{{ tage }}" selected>{{ rng }}</option>{% endif %}
     {% for v, l in [('30', 'Letzte 30 Tage'), ('90', 'Letzte 90 Tage'), ('365', 'Letztes Jahr'), ('0', 'Gesamter Zeitraum')] %}<option value="{{ v }}" {% if tage == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
     {% if months %}<optgroup label="Monat">{% for v, l in months %}<option value="{{ v }}" {% if tage == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</optgroup>{% endif %}
   </select>

@@ -363,7 +363,15 @@ Aufbau wie im Online-Banking, am Desktop mit Reitern, am Handy mit fester Leiste
   ändert die Kategorie. Eigene Umbuchungen erscheinen in „Alle Konten“ nur einmal.
 - **Zahlungen:** Überweisung (mit bisherigen Empfängern), Umbuchung zwischen eigenen Konten, vorbereitete Aufträge der App.
 - **Rücklagen:** Töpfe, Zuführen, Gutschriften, Abgleich, Buchungen, Selbstkredit, Konten & Monatslauf.
+- **Monat** (Monatsübersicht): Einnahmen, Ausgaben, Rücklagen und was übrig ist; je Kategorie Limit, Vergleich zum
+  Vormonat und aufklappbar alle Empfänger, dazu größte Einzelausgaben und Verlauf über 6 Monate. Umbuchungen auf eigene
+  Konten zählen nicht als Ausgabe. Grundlage ist das Hauptkonto.
 - **Budget** und **Prüfung** (Kassenprüfung).
+- **Finanzmonat:** von Gehalt zu Gehalt, Gehaltstag in den Einstellungen (Standard 25). Kommt das Gehalt wegen
+  Wochenende oder Feiertag bis zu 5 Tage früher, beginnt der Monat mit dem Eingang; ein zweites Gehalt danach beginnt
+  keinen neuen. Der 25.12. bis 24.01. heißt „Januar“. Umstellbar auf Kalendermonat.
+- **Limits festlegen** (Budget → Limits festlegen): alle Kategorien in einer Liste mit Durchschnitt und Vorschlag, daneben
+  die Rechnung, ob die Limits zu den Einnahmen passen. Limits für Fixkosten warnen nur bei Überschreitung.
 - **Einstellungen:** Bankzugang & Konten, Kategorien, Planung & Kontoauszug.
 
 #### Budget und Spielraum

@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Monatsübersicht{% endblock %}
+{% block content %}
+{% set fin_title = 'Monatsübersicht' %}
+{% set fin_sub = acct_name(r.iban, 'Hauptkonto') if r.iban else '' %}
+{% include "_fin_head.html" %}
+{% if not r.count %}<div class="warn">Noch keine Umsätze des Hauptkontos. <a href="/admin/bank">Bank verbinden</a> oder <a href="/admin/finanzen/einstellungen#import">Kontoauszug einlesen</a></div>{% endif %}
+{% macro delta(x) %}{% if x|abs >= 0.005 %}{{ '+' if x > 0 }}{{ x|eur }}{% else %}gleich{% endif %}{% endmacro %}
+
+<div class="f-monthnav">
+  {% if r.older %}<a class="btn sec" href="?m={{ r.older.key }}" aria-label="Früherer Monat: {{ r.older.label }}">‹</a>{% else %}<span class="btn sec off">‹</span>{% endif %}
+  <form method="get"><select name="m" aria-label="Monat" onchange="this.form.submit()">{% for p in r.months %}<option value="{{ p.key }}" {% if p.key == r.cur.key %}selected{% endif %}>{{ p.label }}</option>{% endfor %}</select></form>
+  {% if r.newer %}<a class="btn sec" href="?m={{ r.newer.key }}" aria-label="Späterer Monat: {{ r.newer.label }}">›</a>{% else %}<span class="btn sec off">›</span>{% endif %}
+  <span class="muted">{{ r.cur.span }}{% if r.running %}, läuft noch{% endif %}</span>
+</div>
+
+<div class="kpi">
+  <div><span>Einnahmen</span><b>{{ r.sum.ein|eur }}</b></div>
+  <div><span>Ausgaben</span><b>{{ (-r.sum.aus)|eur }}</b></div>
+  <div><span>Rücklagen &amp; eigene Konten</span><b>{{ r.sum.um|eur }}</b></div>
+  <div><span>{{ 'Bisher übrig' if r.running else 'Übrig' }}</span><b class="{{ 'neg' if r.sum.rest < 0 }}">{{ r.sum.rest|eur }}</b></div>
+</div>
+
+<div class="f-dash">
+  <section class="f-main">
+    <div class="card">
+      <div class="f-cardhead"><h2>Wofür ausgegeben</h2><a href="/admin/finanzen/limits">Limits festlegen</a></div>
+      {% if r.over %}<p class="neg">{{ r.over|length }} {{ 'Limit' if r.over|length == 1 else 'Limits' }} überschritten: {% for x in r.over %}{{ x.cat.name }}{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+      {% for x in r.rows if x.n %}
+      <details class="f-mrow">
+        <summary>
+          <span class="f-bname"><i class="dot" style="background:{{ x.cat.color if x.cat else 'var(--muted)' }}"></i>{{ x.cat.name if x.cat else 'Ohne Kategorie' }}</span>
+          <span class="f-bnum"><b>{{ x.used|eur }}</b>{% if x.limit %} <span class="muted">von {{ x.limit|eur }}</span>{% endif %}</span>
+          {% if x.limit %}<div class="f-bar{{ ' over' if x.rest < 0 else (' warnlvl' if x.pct >= 80 and x.cat.kind == 'variabel') }}"><i style="width:{{ x.pct }}%"></i></div>{% else %}<span class="muted f-nolimit">kein Limit</span>{% endif %}
+          <span class="f-brest muted">{% if x.prev is not none %}{{ delta(x.used - x.prev) }} <span class="f-long">zum Vormonat</span>{% endif %}</span>
+        </summary>
+        <div class="f-payees">
+          {% for p in x.payees[:12] %}<div class="f-kv"><span>{{ p.name[:60] }}{% if p.n > 1 %} <span class="muted">{{ p.n }}×</span>{% endif %}</span><b class="{{ 'pos' if p.sum > 0 }}">{{ (-p.sum)|eur }}</b></div>{% endfor %}
+          {% if x.payees|length > 12 %}<p class="muted">und {{ x.payees|length - 12 }} weitere Empfänger</p>{% endif %}
+          <p><a href="/admin/finanzen/konto/{{ r.iban }}?tage={{ r.cur.query }}{{ '&kat=' ~ x.cat.id if x.cat else '&art=offen' }}">{{ 'Einzelne Umsätze' if x.cat else 'Kategorie zuordnen' }}</a></p>
+        </div>
+      </details>
+      {% else %}<p class="muted">In diesem Monat noch keine Ausgaben.</p>{% endfor %}
+    </div>
+
+    <div class="card scroll">
+      <h2>Verlauf</h2>
+      <table class="f-matrix">
+        <tr><th>Kategorie</th>{% for p in r.shown %}<th class="r"><a href="?m={{ p.key }}" title="{{ p.span }}">{{ p.short }}</a></th>{% endfor %}</tr>
+        {% for x in r.rows %}<tr><td>{{ x.cat.name if x.cat else 'Ohne Kategorie' }}</td>
+          {% for p in r.shown %}{% set v = x.by[p.key] %}<td class="r {{ 'neg' if x.limit and v > x.limit }}">{{ v|num(0) if v|abs >= 0.5 else '–' }}</td>{% endfor %}</tr>{% endfor %}
+        <tr class="sum"><td><b>Ausgaben</b></td>{% for p in r.shown %}<td class="r"><b>{{ (-r.totals[p.key].aus)|num(0) }}</b></td>{% endfor %}</tr>
+        <tr><td>Einnahmen</td>{% for p in r.shown %}<td class="r">{{ r.totals[p.key].ein|num(0) }}</td>{% endfor %}</tr>
+        <tr><td>Rücklagen &amp; eigene Konten</td>{% for p in r.shown %}<td class="r">{{ r.totals[p.key].um|num(0) }}</td>{% endfor %}</tr>
+        <tr class="sum"><td><b>Übrig</b></td>{% for p in r.shown %}<td class="r {{ 'neg' if r.totals[p.key].rest < 0 }}"><b>{{ r.totals[p.key].rest|num(0) }}</b></td>{% endfor %}</tr>
+      </table>
+      <p class="muted">Ganze Euro. Rot: über dem heutigen Limit.{% if r.running %} {{ r.cur.label }} läuft noch.{% endif %}</p>
+    </div>
+  </section>
+  <aside class="f-side">
+    <div class="card"><h2>Einnahmen</h2>
+      {% for p in r.income[:8] %}<div class="f-kv"><span>{{ p.name[:40] }}{% if p.last %} <span class="muted">{{ p.last.strftime('%d.%m.') }}</span>{% endif %}</span><b class="{{ 'pos' if p.sum > 0 }}">{{ p.sum|eur }}</b></div>
+      {% else %}<p class="muted">Noch keine.</p>{% endfor %}</div>
+    <div class="card"><h2>Größte Einzelausgaben</h2>
+      {% for t in r.big %}<div class="f-kv"><span><span class="muted">{{ t.booking_date.strftime('%d.%m.') }}</span> {{ (t.name or t.purpose)[:32] }}</span><b>{{ (-t.amount)|eur }}</b></div>
+      {% else %}<p class="muted">Noch keine.</p>{% endfor %}</div>
+    {% if r.transfers %}<div class="card"><h2>Rücklagen &amp; eigene Konten</h2>
+      {% for p in r.transfers[:8] %}<div class="f-kv"><span>{{ p.name[:40] }}{% if p.n > 1 %} <span class="muted">{{ p.n }}×</span>{% endif %}</span><b>{{ p.sum|eur }}</b></div>{% endfor %}
+      <p class="muted">Nur umgebucht, zählt nicht als Ausgabe.</p></div>{% endif %}
+  </aside>
+</div>
+{% endblock %}

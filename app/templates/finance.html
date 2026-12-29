@@ -2,7 +2,7 @@
 {% block title %}Budget{% endblock %}
 {% block content %}
 {% set fin_title = 'Budget' %}
-{% set fin_sub = d.start.strftime('%d.%m.') ~ ' bis ' ~ d.end.strftime('%d.%m.%Y') %}
+{% set fin_sub = d.period.label ~ ' · ' ~ d.period.span %}
 {% include "_fin_head.html" %}
 
 {% if not d.iban %}
@@ -16,7 +16,7 @@ voraussichtlich unter den Puffer. Ausgaben verschieben oder Geld <a href="/admin
 <div class="f-dash">
   <section class="f-main">
     <div class="card" id="budgets">
-      <div class="f-cardhead"><h2>Limits je Kategorie</h2></div>
+      <div class="f-cardhead"><h2>Limits je Kategorie</h2><a href="/admin/finanzen/limits">Limits festlegen</a></div>
       {% for b in d.budgets %}
       <div class="f-brow">
         <a class="f-bname" href="/admin/finanzen/konto/{{ d.iban }}?kat={{ b.cat.id }}&amp;tage={{ month }}"><i class="dot" style="background:{{ b.cat.color }}"></i>{{ b.cat.name }}</a>
@@ -31,11 +31,14 @@ voraussichtlich unter den Puffer. Ausgaben verschieben oder Geld <a href="/admin
           </form></details>
       </div>
       {% else %}<p class="muted">Keine Budget-Kategorien. <a href="/admin/finanzen/lernen#kategorien">Kategorien anlegen</a></p>{% endfor %}
-      {% if d.budgets %}
-      <form method="post" action="/admin/finanzen/suggest" class="f-foot">
-        <button class="sec">Fehlende Limits aus dem Durchschnitt vorschlagen</button>
-        <button class="sec" name="all" value="1" onclick="return confirm('Auch deine selbst gesetzten Limits durch den Durchschnitt der letzten 3 Monate ersetzen?')">Alle Limits neu berechnen</button>
-      </form>{% endif %}
+      {% if d.fixed %}<h3 class="f-group">Fixkosten</h3>
+      {% for b in d.fixed %}
+      <div class="f-brow">
+        <a class="f-bname" href="/admin/finanzen/konto/{{ d.iban }}?kat={{ b.cat.id }}&amp;tage={{ month }}"><i class="dot" style="background:{{ b.cat.color }}"></i>{{ b.cat.name }}</a>
+        <span class="f-bnum">{{ b.used|eur }} <span class="muted">von {{ b.cat.budget|eur }}</span></span>
+        <div class="f-bar{{ ' over' if b.rest < 0 }}"><i style="width:{{ b.pct }}%"></i></div>
+        <span class="f-brest {{ 'neg' if b.rest < 0 }}">{% if b.rest >= 0 %}noch {{ b.rest|eur }}{% else %}{{ (-b.rest)|eur }} drüber{% endif %}</span>
+      </div>{% endfor %}{% endif %}
     </div>
 
     <div class="card scroll" id="erwartet">
@@ -70,7 +73,7 @@ voraussichtlich unter den Puffer. Ausgaben verschieben oder Geld <a href="/admin
       <div class="f-kv"><span>Eingänge</span><b class="pos">{{ d.income|eur }}</b></div>
       <div class="f-kv"><span>Ausgaben</span><b>{{ d.outgo|eur }}</b></div>
       <div class="f-kv sum"><span>Differenz</span><b class="{{ 'neg' if d.income + d.outgo < 0 }}">{{ (d.income + d.outgo)|eur }}</b></div>
-      <p><a href="/admin/finanzen/konto/{{ d.iban }}?tage={{ month }}">Umsätze ansehen</a></p>
+      <p><a href="/admin/finanzen/monat">Was wurde wo ausgegeben?</a></p>
     </div>
     {% if d.uncategorized %}
     <div class="card">

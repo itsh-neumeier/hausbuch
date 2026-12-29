@@ -334,7 +334,7 @@ def collect(s: Session, p: Pseudo) -> tuple[dict, list[dict]]:
             "konto": p.tok("K", d["iban"], "Hauptkonto (Finanzplanung)"),
             "saldo": p.amt(d["balance"]) if d["balance"] is not None else None, "stand_tag": p.rel(d["as_of"]),
             "vorgemerkt": {"anzahl": d["pending_count"], "summe": p.amt(d["pending_sum"])},
-            "zeitraum": {"von_tag": p.rel(d["start"]), "bis_tag": p.rel(d["end"]), "modus": d["mode"]},
+            "zeitraum": {"von_tag": p.rel(d["start"]), "bis_tag": p.rel(d["end"]), "modus": ("von Gehalt zu Gehalt" if finance.cycle_day(get_settings(s)) else "Kalendermonat")},
             "spielraum": p.amt(d["room"]) if d["room"] is not None else None,
             "tiefster_stand": p.amt(d["low"]) if d["low"] is not None else None, "puffer": p.amt(d["buffer"]),
             "erwartet_eingang": p.amt(d["exp_in"]), "erwartet_fixkosten": p.amt(d["exp_out"]),

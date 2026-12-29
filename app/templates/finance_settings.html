@@ -8,8 +8,10 @@
   <div class="grid">
     <div><label>Hauptkonto (IBAN)</label><input type="text" name="fin_iban" value="{{ fmt_iban(st.fin_iban) }}" placeholder="{{ fmt_iban(main) or 'DE…' }}">
       <p class="hint muted">Budget und Kategorien beziehen sich auf dieses Konto. Leer = Hauptkonto des Gebäudes.</p></div>
-    <div><label>Zeitraum</label><select name="fin_period"><option value="monat">Kalendermonat</option>
-      <option value="gehalt" {% if st.fin_period == 'gehalt' %}selected{% endif %}>vom Gehaltseingang bis zum nächsten</option></select></div>
+    <div><label>Finanzmonat</label><select name="fin_cycle"><option value="gehalt">von Gehalt zu Gehalt</option>
+      <option value="monat" {% if st.fin_cycle != 'gehalt' %}selected{% endif %}>Kalendermonat</option></select></div>
+    <div><label>Gehaltstag</label><input type="number" name="fin_day" min="1" max="31" value="{{ st.fin_day }}">
+      <p class="hint muted">Kommt das Gehalt wegen Wochenende oder Feiertag früher, beginnt der Monat mit dem Eingang. Ein zweites Gehalt danach zählt in denselben Monat.</p></div>
     <div><label>Sicherheitspuffer (€)</label><input type="text" name="fin_buffer" inputmode="decimal" value="{{ st.fin_buffer }}">
       <p class="hint muted">Bleibt beim Spielraum unangetastet.</p></div>
   </div>
