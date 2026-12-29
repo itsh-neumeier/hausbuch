@@ -6,7 +6,7 @@ from datetime import date
 from fastapi.testclient import TestClient
 
 from app import render, reserves, runs, service
-from app.db import Billing, Building, FixedCost, Party, SessionLocal
+from app.db import Billing, Building, FixedCost, Party, SessionLocal, save_settings
 from app.main import app
 
 
@@ -149,6 +149,25 @@ def test_monthly_automation_uses_template():
             assert "Vorauszahlung IPTV 02/2027 angelegt" in service.recurring_tick(s, date(2027, 2, 5))[0]
             assert service.recurring_tick(s, date(2027, 2, 6)) == []
         assert [p["total"] for p in _runs(bid)[-1].result["parties"]] == [15]
+
+
+def test_no_electricity_warnings_on_service_billing():
+    with TestClient(app) as c:
+        bid, a, b, iptv, net = _setup(c, "R6")
+        with SessionLocal() as s:
+            save_settings(s, {"entity_total": "sensor.haus", "entity_grid": "sensor.netz", "entity_battery_charge_grid": "sensor.lad"})
+        try:
+            c.post("/admin/billings/run", data=_form(bid, "2027-01", [(a, iptv)]))
+            x = _runs(bid)[0]
+            assert x.result["warnings"] == []
+            with SessionLocal() as s:  # vor der Korrektur gespeichertes Ergebnis
+                s.get(Billing, x.id).result = {**x.result, "warnings": ["Kein Gesamtverbrauch vorhanden – …"]}
+                s.commit()
+            assert "Gesamtverbrauch" not in c.get(f"/admin/billings/{x.id}").text
+            assert "Gesamtverbrauch" not in c.get(f"/admin/billings/run?building={bid}&month=2027-02").text
+        finally:
+            with SessionLocal() as s:
+                save_settings(s, {"entity_total": "", "entity_grid": "", "entity_battery_charge_grid": ""})
 
 
 def test_default_month():

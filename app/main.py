@@ -1090,7 +1090,10 @@ def billing_view(request: Request, bid: int, s: Session = Depends(get_session)):
     if b.kind == "leistungen" and b.building_id:
         g = runs.grid(s, s.get(Building, b.building_id), b.period_start, exclude=b.id)
         checked = {(int(pid), ref) for pid, refs in (b.pick or {}).items() for ref in refs}
-    return render(request, "billing.html", b=b, r=b.result or {}, buildings=_buildings(s), svc=svc, g=g, checked=checked,
+    r = b.result or {}
+    if svc and r:  # auch bei früher gespeicherten Ergebnissen
+        r = {**r, "warnings": service.services_warnings(r.get("warnings"))}
+    return render(request, "billing.html", b=b, r=r, buildings=_buildings(s), svc=svc, g=g, checked=checked,
                   splits=runs.SPLITS, modes=service.MODES,
                   extra_parties=[{"id": p.id, "name": p.name} for p in service.active_parties(s, b.building_id)],
                   entities=service.required_entities(s, b.building_id),

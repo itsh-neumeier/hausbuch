@@ -129,6 +129,11 @@ def is_services(s: Session, b: Billing) -> bool:
     return b.kind == "leistungen" or (bld is not None and bld.kind == "leistungen")
 
 
+def services_warnings(warnings: list[str]) -> list[str]:
+    """Leistungsabrechnung: nur Hinweise zu Positionen, nichts zu Strom, Zählern und Messwerten."""
+    return [w for w in warnings or [] if w.startswith(("Fixkosten", "Umlage", "Sonderposition"))]
+
+
 def billed_lines(s: Session, building_id: Optional[int], start, exclude: Optional[int] = None,
                  runs_only: bool = False) -> dict[tuple[int, str], Billing]:
     """Schon abgerechnete Positionen des Monats: {(Partei-ID, ref): Abrechnung}."""
@@ -415,7 +420,7 @@ def recompute(s: Session, b: Billing, daily: bool = True, store: bool = True, sk
         for rp in result["parties"]:
             rp["lines"] = [l for l in rp["lines"] if (l.get("group") or "strom") != "strom"]
         result["parties"] = [rp for rp in result["parties"] if rp["lines"]]
-        result["warnings"] = [w for w in result["warnings"] if not re.search(r"kWh|Börsenpreis|Messwerte", w)]
+        result["warnings"] = services_warnings(result["warnings"])
     calc.retotal(result, {"fix": "Leistungen"} if services else None)
     result["computed_at"] = datetime.now().isoformat(timespec="seconds")
     if store:
