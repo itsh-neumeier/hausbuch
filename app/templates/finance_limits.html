@@ -13,13 +13,13 @@
       {% for r in x.rows[kind] %}<tr>
         <td><label for="l{{ r.cat.id }}" class="f-llabel"><i class="dot" style="background:{{ r.cat.color }}"></i> {{ r.cat.name }}</label></td>
         <td class="r">{{ r.avg|num(0) }}</td><td class="r">{{ r['last']|num(0) }}</td>
-        <td class="r f-lcell"><input id="l{{ r.cat.id }}" type="text" inputmode="decimal" name="limit_{{ r.cat.id }}" data-kind="{{ kind }}" value="{{ r.value|num(2 if r.value % 1 else 0) if r.value else '' }}" placeholder="kein Limit">
+        <td class="r f-lcell"><input id="l{{ r.cat.id }}" type="text" inputmode="decimal" name="limit_{{ r.cat.id }}" data-kind="{{ kind }}" value="{{ r.value|num(2 if r.value % 1 else 0) if r.value else '' }}" placeholder="–">
           {% if not r.cat.budget and r.proposal %}<span class="badge">Vorschlag</span>{% elif r.cat.budget and r.proposal and r.proposal != r.cat.budget %}<button type="button" class="linkbtn" data-set="{{ r.proposal|num(0) }}">Vorschlag {{ r.proposal|num(0) }}</button>{% endif %}</td>
       </tr>{% endfor %}</table>
       <p class="muted">{% if kind == 'fix' %}Vorschlag: teuerster der letzten Monate, weil Beiträge oft nur alle paar Monate abgebucht werden.{% else %}Vorschlag: Durchschnitt, auf 10 € aufgerundet. Leer = kein Limit.{% endif %}</p>
+      {% if kind == 'fix' %}<button>Limits speichern</button>{% endif %}
     </div>
     {% endfor %}
-    <div><button>Limits speichern</button></div>
   </section>
   <aside class="f-side"><div class="card f-calc f-sticky">
     <h2>Geht das auf?</h2>
