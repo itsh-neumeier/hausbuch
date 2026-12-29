@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Rücklagen{% endblock %}
+{% block content %}
+{% set fin_title = 'Rücklagen' %}
+{% set fin_sub = bld.label if buildings|length < 2 else none %}
+{% set here = '/admin/reserves?building=%d'|format(bld.id) %}
+{% include "_fin_head.html" %}
+{% if buildings|length > 1 %}
+<nav class="f-pills" aria-label="Gebäude">{% for b in buildings %}<a href="?building={{ b.id }}" class="{{ 'on' if b.id == bld.id }}">{{ b.label }}</a>{% endfor %}</nav>
+{% endif %}
+<div class="card f-narrow">
+  {% if bld.bank_reserve_balance is not none %}<div class="f-kv"><span>Rücklagenkonto{% if bld.bank_reserve_date %} am {{ bld.bank_reserve_date.strftime('%d.%m.') }}{% endif %}</span><b>{{ bld.bank_reserve_balance|eur }}</b></div>{% endif %}
+  <div class="f-kv"><span>in Töpfen verplant</span><b>{{ total|eur }}</b></div>
+  <h2>Töpfe</h2>
+  {% for r in pots %}<div class="f-kv"><span>{{ r.name }}</span><b class="{{ 'neg' if r.total < 0 }}">{{ r.total|eur }}</b></div>
+  {% else %}<p class="muted">Noch keine Rücklagen gebucht.</p>{% endfor %}
+</div>
+{% endblock %}

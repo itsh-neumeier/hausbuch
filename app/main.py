@@ -142,7 +142,7 @@ async def authenticate(request: Request, call_next):
                 u = auth.user_from_cookie(s, cookie)
             if u is None and request.headers.get("authorization", "").startswith("Basic "):
                 u = auth.user_from_basic(s, request.headers["authorization"])
-        if u is not None and area and (u.role in auth.ADMIN_ROLES) != (area == "admin"):
+        if u is not None and area and (u.role in auth.HOUSE_ROLES) != (area == "admin"):
             u = None  # Sitzung des anderen Bereichs zählt auf dieser Domain nicht
         request.state.user = auth.snapshot(u) if u else None
         request.state.auth_enabled = enabled
@@ -165,19 +165,26 @@ async def authenticate(request: Request, call_next):
             return JSONResponse({"detail": "Anmeldung erforderlich"}, status_code=401)
         nxt = path + (f"?{request.url.query}" if request.url.query else "")
         return RedirectResponse("/login" + ("" if nxt == "/" else f"?next={quote(nxt)}"), status_code=303)
-    if user.is_admin and not path.startswith(TOTP_FREE):
+    if user.in_house and not path.startswith(TOTP_FREE):
         with SessionLocal() as s:
             must = auth.totp_required(s, user)
-        if must:  # Verwalter: erst Zwei-Faktor-Anmeldung einrichten
+        if must:  # erst Zwei-Faktor-Anmeldung einrichten
             if request.method == "GET" and not path.startswith("/api/"):
                 return RedirectResponse("/account/2fa?msg=" + quote("Bitte zuerst die Zwei-Faktor-Anmeldung "
-                                        "einrichten (Pflicht für Verwalter)."), status_code=303)
+                                        "einrichten. Sie ist hier Pflicht."), status_code=303)
             return Response("Zwei-Faktor-Anmeldung einrichten (/account/2fa)", status_code=403)
-    if _is_admin_path(path) and not user.is_admin:
+    if user.is_banking:  # Freigabeliste: alles, was dort nicht steht, ist gesperrt
+        if not scope.banking_allowed(request.method, path):
+            if request.method == "GET" and not path.startswith("/api/"):
+                start = path in ("/", "/admin")
+                query = request.url.query if start else "msg=" + quote("Dafür fehlt dir die Berechtigung.")
+                return RedirectResponse("/admin/finanzen" + (f"?{query}" if query else ""), status_code=303)
+            return Response("Dafür fehlt die Berechtigung", status_code=403)
+    elif _is_admin_path(path) and not user.is_admin:
         if request.method == "GET" and not path.startswith("/api/"):
             return RedirectResponse("/", status_code=303)
         return Response("Nur für Verwalter", status_code=403)
-    if path.startswith(scope.SUPER_ONLY) and not user.is_super:
+    if path.startswith(scope.SUPER_ONLY) and not (user.is_super or user.is_banking):
         if request.method == "GET":
             return RedirectResponse("/admin?msg=" + quote("Nur für Super-Admins"), status_code=303)
         return Response("Nur für Super-Admins", status_code=403)
@@ -194,7 +201,7 @@ def favicon():
 
 
 @app.get("/manifest.webmanifest")
-def manifest(request: Request, app: str = "admin", name: str = "", s: Session = Depends(get_session)):
+def manifest(request: Request, app: str = "admin", name: str = "", bank: int = 0, s: Session = Depends(get_session)):
     """Manifest je Rolle: Verwalter-App (Hausbuch, Start „/“) bzw. Mieter-App (Mein Zuhause,
     Start „/“). Getrennte ``id`` → beide lassen sich unabhängig installieren."""
     data = json.loads((BASE / "static" / "manifest.webmanifest").read_text())
@@ -214,6 +221,10 @@ def manifest(request: Request, app: str = "admin", name: str = "", s: Session = 
                     description=f"{title} – Abrechnung, Mieterportal und Hausverwaltung",
                     shortcuts=[{"name": "Abrechnungen", "url": "/admin", "icons": data["icons"][:1]},
                                {"name": "Mitteilungen", "url": "/admin/messages", "icons": data["icons"][:1]}])
+        if bank:  # Rolle „Online-Banking“
+            data.update(description=f"{title} – Online-Banking", start_url="/admin/finanzen?source=pwa",
+                        shortcuts=[{"name": "Umsätze", "url": "/admin/finanzen/umsaetze", "icons": data["icons"][:1]},
+                                   {"name": "Überweisung", "url": "/admin/finanzen/zahlung", "icons": data["icons"][:1]}])
     return Response(json.dumps(data, ensure_ascii=False), media_type="application/manifest+json",
                     headers={"Cache-Control": "no-cache"})
 

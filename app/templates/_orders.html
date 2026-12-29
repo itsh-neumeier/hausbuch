@@ -20,4 +20,4 @@
   {% endfor %}
 </table>
 <p class="muted">Nach der TAN-Freigabe gilt der Auftrag in den Rücklagen automatisch als ausgeführt.</p>
-{% else %}<p class="muted">Keine offenen Aufträge. Neue entstehen unter <a href="/admin/reserves#zufuehren">Rücklagen</a> und durch den Monatslauf.</p>{% endif %}
+{% else %}<p class="muted">Keine offenen Aufträge.{% if not fin_bank %} Neue entstehen unter <a href="/admin/reserves#zufuehren">Rücklagen</a> und durch den Monatslauf.{% endif %}</p>{% endif %}

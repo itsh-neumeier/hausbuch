@@ -19,7 +19,7 @@ from fastapi.responses import HTMLResponse, Response
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from . import sepa
+from . import scope, sepa
 from .accounts import _page, _redirect
 from .db import AccountTxn, BankAccess, Building, SessionLocal, get_session
 
@@ -424,7 +424,7 @@ def todos(s: Session, d: dict, res: list, exports: list) -> list[dict]:
 
     for a in s.query(BankAccess):
         j = banking.current_job(a.id)
-        if j is not None and j.waiting:
+        if j is not None and j.waiting and banking.may_answer(j):
             add("hoch", "Freigabe offen", f"{j.title} – in der TAN-App bestätigen", "/admin/finanzen/freigabe")
         if a.last_error:
             add("hoch", f"{a.name}: Abruf fehlgeschlagen", a.last_error[:120], "/admin/bank")
@@ -464,6 +464,8 @@ def todos(s: Session, d: dict, res: list, exports: list) -> list[dict]:
         high = [i for i, f in enumerate(rep.findings or []) if f.get("schwere") == "hoch" and i not in (rep.done or [])]
         if high:
             add("niedrig", "Kassenprüfung", f"{len(high)} wichtige Befunde offen", f"/admin/pruefung/{rep.id}")
+    if scope.is_banking():  # nur, was diese Rolle auch erledigen kann
+        out = [x for x in out if not x["href"].startswith(("/admin/bank", "/admin/reserves", "/admin/pruefung"))]
     order = {"hoch": 0, "mittel": 1, "niedrig": 2}
     return sorted(out, key=lambda x: order[x["level"]])
 
@@ -544,7 +546,7 @@ def release(request: Request, s: Session = Depends(get_session)):
     from . import banking
 
     waiting = [(a, j) for a in s.query(BankAccess).order_by(BankAccess.id)
-               if (j := banking.current_job(a.id)) is not None and j.waiting]
+               if (j := banking.current_job(a.id)) is not None and j.waiting and banking.may_answer(j)]
     if not waiting:
         return _redirect("/admin/finanzen", request.query_params.get("msg") or "Keine offene Freigabe.")
     return _page(request, "freigabe.html", waiting=waiting)

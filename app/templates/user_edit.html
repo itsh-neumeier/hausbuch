@@ -16,6 +16,8 @@
     </div>
     <p class="hint muted">Super-Admins sehen alle Gebäude und verwalten Benutzer und Einstellungen.</p>
   </div>
+  <p id="banking-row" class="hint muted" {% if u.role != 'banking' %}hidden{% endif %}>Sieht alle Konten und Umsätze, kann überweisen, umbuchen, Kategorien zuordnen, gegenrechnen
+    und Limits setzen. Kein Zugriff auf Immobilie, Bankzugang, Einstellungen und Benutzer. Zwei-Faktor-Anmeldung ist Pflicht und wird beim ersten Login eingerichtet.</p>
   <div id="party-row" {% if u.role != 'tenant' %}hidden{% endif %}>
     <label>Partei (sieht deren veröffentlichte Abrechnungen)</label>
     <select name="party_id"><option value="">– bitte wählen –</option>
@@ -42,6 +44,7 @@
 <script>
 document.getElementById('role').addEventListener('change', e => {
   document.getElementById('party-row').hidden = e.target.value !== 'tenant';
+  document.getElementById('banking-row').hidden = e.target.value !== 'banking';
   document.getElementById('building-row').hidden = e.target.value !== 'admin';
 });
 </script>

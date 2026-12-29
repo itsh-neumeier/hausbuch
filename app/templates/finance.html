@@ -77,7 +77,7 @@ voraussichtlich unter den Puffer. Ausgaben verschieben oder Geld <a href="/admin
     </div>
     {% if d.uncategorized %}
     <div class="card">
-      <div class="f-cardhead"><h2>Ohne Kategorie</h2><a href="/admin/finanzen/lernen">Zuordnen</a></div>
+      <div class="f-cardhead"><h2>Ohne Kategorie</h2><a href="{{ '/admin/finanzen/konto/' ~ d.iban ~ '?art=offen' if fin_bank else '/admin/finanzen/lernen' }}">Zuordnen</a></div>
       {% for u in d.uncategorized[:6] %}<div class="f-kv"><span>{{ u.name[:32] }}{% if u.count > 1 %} <span class="muted">({{ u.count }}×)</span>{% endif %}</span><b>{{ u.sum|eur }}</b></div>{% endfor %}
     </div>{% endif %}
   </aside>

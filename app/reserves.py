@@ -506,9 +506,18 @@ def _fints_now(request: Request, s: Session, bld: Building, ex: SepaExport, msg:
     return banking._job_redirect(acc, job, msg)
 
 
+def _buildings_with_reserve(s: Session) -> list[Building]:
+    return [b for b in s.query(Building).order_by(Building.sort, Building.id) if b.reserve_iban]
+
+
 @router.get("/admin/reserves", response_class=HTMLResponse)
 def reserves_page(request: Request, building: int = 0, dl: int = 0, plan: int = 0, s: Session = Depends(get_session)):
     bld = _building(s, building)
+    if scope.is_banking():  # nur ansehen: Töpfe und Kontostand, keine Einstellungen
+        bal = balances(s, bld)
+        return _page(request, "reserves_view.html", bld=bld, buildings=[b for b in _buildings_with_reserve(s)],
+                     pots=sorted(bal, key=lambda r: -r["total"]), total=round(sum(r["total"] for r in bal), 2),
+                     bank_refresh=_bank_refresh(s))
     lines = open_lines(s, bld)
     cands = {l.id: candidates(s, l) for l in lines}
     sure = sum(1 for l in lines if cands[l.id] and cands[l.id][0]["score"] >= SURE)

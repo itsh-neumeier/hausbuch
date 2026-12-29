@@ -76,11 +76,11 @@ async def login(request: Request, s: Session = Depends(get_session)):
         return _redirect(f"/login?next={quote(nxt)}", "Benutzername oder Passwort falsch.")
     for k in keys:
         auth.login_throttle.clear(k)
-    area, is_admin = request.state.area, u.role in auth.ADMIN_ROLES
+    area, is_admin = request.state.area, u.role in auth.HOUSE_ROLES
     if area and is_admin != (area == "admin"):  # falsche Domain: dort anmelden, hier keine Sitzung anlegen
         if is_admin:
             to = nxt if nxt.startswith("/admin") else "/admin"
-            return _redirect(f"{hosts.admin_base()}/login?next={quote(to)}", "Verwalter melden sich hier an.")
+            return _redirect(f"{hosts.admin_base()}/login?next={quote(to)}", "Bitte hier anmelden.")
         return _redirect(f"{hosts.tenant_base()}/login", "Mieter melden sich hier an.")
     if u.totp_enabled:  # zweiter Schritt: Code aus der Authenticator-App
         resp = RedirectResponse(f"/login/2fa?next={quote(nxt)}", status_code=303)
@@ -95,7 +95,7 @@ def _finish_login(request: Request, s: Session, u: User, remember: bool, nxt: st
     u.last_login = datetime.now()
     s.commit()
     days = auth.REMEMBER_DAYS if remember else 0.5
-    is_admin = u.role in auth.ADMIN_ROLES
+    is_admin = u.role in auth.HOUSE_ROLES
     if not is_admin and (nxt.startswith("/admin") or nxt.startswith("/api/")):
         nxt = "/"  # Mieter: immer „Mein Zuhause“
     elif is_admin and nxt == "/" and not explicit_next:
@@ -186,11 +186,11 @@ RESET_SENT = ("Falls ein Konto mit dieser Angabe und E-Mail-Adresse existiert, w
 def send_reset_mail(request: Request, s: Session, u: User, invite: bool = False) -> None:
     hours = 24 * 7 if invite else 1
     token = auth.create_reset(s, u, hours=hours)
-    link = f"{_base_url(request, u.role in auth.ADMIN_ROLES)}/password/reset?token={token}"
+    link = f"{_base_url(request, u.role in auth.HOUSE_ROLES)}/password/reset?token={token}"
     st = get_settings(s)
     sender = st["landlord_name"] or "Ihre Hausverwaltung"
     hello = f"Hallo {u.name or u.username},"
-    app_name = branding.admin_name(st) if u.role in auth.ADMIN_ROLES else branding.for_party(
+    app_name = branding.admin_name(st) if u.role in auth.HOUSE_ROLES else branding.for_party(
         st, s.get(Party, u.party_id) if u.party_id else None)
     if invite:
         subject = f"Ihr Zugang zu „{app_name}“"
@@ -323,7 +323,7 @@ def twofa_page(request: Request, new: int = 0, s: Session = Depends(get_session)
     u = _me_user(request, s)
     if u is None:
         return _redirect("/login")
-    ctx = {"u": u, "required": u.role in auth.ADMIN_ROLES and get_settings(s).get("totp_admins", "1") == "1"}
+    ctx = {"u": u, "required": auth.totp_mandatory(s, u.role)}
     if not u.totp_enabled:
         secret = auth.totp_secret(u)
         if not secret or new:
@@ -376,8 +376,8 @@ async def twofa_disable(request: Request, s: Session = Depends(get_session)):
     u = _me_user(request, s)
     if u is None or not u.totp_enabled:
         return _redirect("/account/2fa")
-    if u.role in auth.ADMIN_ROLES and get_settings(s).get("totp_admins", "1") == "1":
-        return _redirect("/account/2fa", "Für Verwalter ist die Zwei-Faktor-Anmeldung Pflicht. Neues Handy? → „Neu einrichten“.")
+    if auth.totp_mandatory(s, u.role):
+        return _redirect("/account/2fa", "Für diesen Zugang ist die Zwei-Faktor-Anmeldung Pflicht. Neues Handy? → „Neu einrichten“.")
     form = await request.form()
     if not auth.check_second_factor(s, u, str(form.get("code", ""))):
         return _redirect("/account/2fa", "Code falsch.")
@@ -661,7 +661,7 @@ def push_test(request: Request, s: Session = Depends(get_session)):
     if not allowed:
         raise HTTPException(401)
     me = current(request)
-    url = "/" if (me is not None and not me.is_admin) else "/admin"
+    url = "/" if (me is not None and not me.in_house) else "/admin"
     ok, errors = notify.send_to(s, notify.subs_for_users(s, [uid]), {
         "title": "Test-Benachrichtigung", "body": "Benachrichtigungen auf diesem Gerät funktionieren ✅",
         "url": url, "tag": "test"})

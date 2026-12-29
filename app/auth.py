@@ -1,7 +1,7 @@
 """Anmeldung: Passwort-Hashes, signierte Sitzungs-Cookies, Passwort-Reset-Tokens, Sperre bei Fehlversuchen.
 
-Ohne Zusatzbibliotheken (hashlib/hmac). Rollen: ``admin`` (Verwalter, alles) und ``tenant`` (Mieter,
-nur Mieterportal der eigenen Partei). Solange kein Benutzer existiert, ist die App offen (wie bisher ohne
+Ohne Zusatzbibliotheken (hashlib/hmac). Rollen: ``superadmin``/``admin`` (Verwalter), ``banking`` (nur
+Online-Banking, siehe scope.BANKING_ALLOWED) und ``tenant`` (Mieter, nur Mieterportal der eigenen Partei). Solange kein Benutzer existiert, ist die App offen (wie bisher ohne
 Login) – beim Start wird aus APP_USER/APP_PASSWORD automatisch der erste Verwalter angelegt.
 """
 
@@ -24,8 +24,9 @@ from .db import User, get_settings, save_settings
 COOKIE = "nk_session"
 ITERATIONS = 600_000
 MIN_PASSWORD = 8
-ROLES = {"superadmin": "Super-Admin", "admin": "Verwalter", "tenant": "Mieter"}
+ROLES = {"superadmin": "Super-Admin", "admin": "Verwalter", "banking": "Online-Banking", "tenant": "Mieter"}
 ADMIN_ROLES = ("superadmin", "admin")
+HOUSE_ROLES = (*ADMIN_ROLES, "banking")  # melden sich im Hausbuch an (nicht bei „Mein Zuhause“)
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,15 @@ class CurrentUser:
     @property
     def is_super(self) -> bool:
         return self.role == "superadmin"
+
+    @property
+    def is_banking(self) -> bool:
+        """Nur Online-Banking: Umsätze, Zahlungen, Budget – keine Immobilie, keine Einstellungen."""
+        return self.role == "banking"
+
+    @property
+    def in_house(self) -> bool:
+        return self.role in HOUSE_ROLES
 
     def can_building(self, building_id) -> bool:
         """Super-Admin: alle Gebäude; Verwalter: nur zugewiesene."""
@@ -236,8 +246,13 @@ def check_second_factor(s: Session, u: User, code: str) -> str:
 
 
 def totp_required(s: Session, u: CurrentUser) -> bool:
-    """Verwalter ohne eingerichtete Zwei-Faktor-Anmeldung, obwohl sie Pflicht ist."""
-    return u.is_admin and not u.totp and get_settings(s).get("totp_admins", "1") == "1"
+    """Zwei-Faktor-Anmeldung fehlt, obwohl sie Pflicht ist."""
+    return not u.totp and totp_mandatory(s, u.role)
+
+
+def totp_mandatory(s: Session, role: str) -> bool:
+    """Online-Banking: immer Pflicht. Verwalter: je nach Einstellung (Standard: Pflicht)."""
+    return role == "banking" or (role in ADMIN_ROLES and get_settings(s).get("totp_admins", "1") == "1")
 
 
 totp_throttle = None  # wird unten gesetzt (nach Throttle)

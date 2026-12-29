@@ -3,7 +3,8 @@
 {% from "_icons.html" import icon %}
 {% set fp = request.url.path %}
 {% set me_ = request.state.user %}
-{% set fin_super = not request.state.auth_enabled or (me_ and me_.is_super) %}
+{% set fin_bank = request.state.auth_enabled and me_ and me_.is_banking %}
+{% set fin_super = not request.state.auth_enabled or (me_ and (me_.is_super or me_.is_banking)) %}
 {% set fin_set = fp.startswith(('/admin/bank', '/admin/finanzen/lernen', '/admin/finanzen/einstellungen')) %}
 {% set tabs = [('/admin/finanzen', 'Übersicht', 'home', fp == '/admin/finanzen'),
   ('/admin/finanzen/umsaetze', 'Umsätze', 'list', fp.startswith(('/admin/finanzen/umsaetze', '/admin/finanzen/konto', '/admin/finanzen/gegenrechnen'))),
@@ -13,6 +14,7 @@
   ('/admin/finanzen/budget', 'Budget', 'save', fp.startswith(('/admin/finanzen/budget', '/admin/finanzen/limits'))),
   ('/admin/pruefung', 'Prüfung', 'shield', fp.startswith('/admin/pruefung')),
   ('/admin/bank', 'Einstellungen', 'gear', fin_set)] %}
+{% if fin_bank %}{% set tabs = tabs[:6] %}{% endif %}
 <div class="f-head">
   <div class="f-title"><h1>{{ fin_title }}</h1>{% if fin_sub %}<div class="muted">{{ fin_sub }}</div>{% endif %}</div>
   {% if fin_super and bank_refresh %}

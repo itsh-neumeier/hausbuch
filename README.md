@@ -368,6 +368,10 @@ Aufbau wie im Online-Banking, am Desktop mit Reitern, am Handy mit fester Leiste
 - **Monat** (Monatsübersicht): Einnahmen, Ausgaben, Rücklagen und was übrig ist; je Kategorie Limit, Vergleich zum
   Vormonat und aufklappbar alle Empfänger, dazu größte Einzelausgaben und Verlauf über 6 Monate. Umbuchungen auf eigene
   Konten zählen nicht als Ausgabe. Grundlage ist das Hauptkonto.
+- **Rolle „Online-Banking“** (Benutzer anlegen, z. B. für den Partner): Umsätze, Überweisungen, Umbuchungen, vorbereitete
+  Aufträge, Budget, Limits, Gegenrechnen und Rücklagen (nur ansehen). Immobilie, Bankzugang, Einstellungen, Benutzer und
+  Kassenprüfung sind gesperrt; Zwei-Faktor-Anmeldung ist immer Pflicht. Die TAN kommt auf das Gerät, das zum
+  hinterlegten Bankzugang gehört.
 - **Gegenrechnen** (Umsatz aufklappen → Gegenrechnen): Zahlt jemand eine Auslage zurück, lässt sich der Eingang auf eine
   oder mehrere Ausgaben verteilen, auch in Teilbeträgen; ebenso umgekehrt von der Ausgabe aus. Der verrechnete Betrag
   zählt nicht in Limits, Budget und Monatsübersicht. Kontostand und Umsätze bleiben, wie sie sind.

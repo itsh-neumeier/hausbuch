@@ -86,7 +86,7 @@ def resolve(s: Session, user, st: dict, path: str = "", next_url: str = "", role
     if area:  # eigene Domain je Bereich
         return admin if area == "admin" else tenant
     if user is not None:
-        return admin if user.is_admin else tenant
+        return admin if user.in_house else tenant
     if next_url.startswith("/admin") or role_hint == "admin":
         return admin
     return tenant

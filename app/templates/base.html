@@ -9,7 +9,7 @@
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="theme-color" content="{{ brand.color if brand and brand.color else '#2563eb' }}">
-<link rel="manifest" href="/manifest.webmanifest?app={{ brand.kind if brand else 'admin' }}{% if brand and brand.kind == 'tenant' %}&amp;name={{ brand_name|urlencode }}{% endif %}">
+<link rel="manifest" href="/manifest.webmanifest?app={{ brand.kind if brand else 'admin' }}{% if brand and brand.kind == 'tenant' %}&amp;name={{ brand_name|urlencode }}{% elif request.state.user and request.state.user.is_banking %}&amp;bank=1{% endif %}">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="{{ brand_name }}">
@@ -22,12 +22,15 @@
 {% set me = request.state.user if request.state is defined else none %}
 {% set auth_on = request.state.auth_enabled if request.state is defined else false %}
 {% set is_admin_user = (not auth_on) or (me and me.is_admin) %}
-{% set admin_area = brand and brand.kind == 'admin' and is_admin_user %}
+{% set is_banking = auth_on and me and me.is_banking %}
+{% set admin_area = brand and brand.kind == 'admin' and (is_admin_user or is_banking) %}
 <header class="{{ 'area-admin' if admin_area else 'area-home' }}"{% if brand and brand.color %} style="border-top-color:{{ brand.color }}"{% endif %}><nav>
-  <a class="brand" href="{{ '/admin' if admin_area else '/' }}"><img src="/static/favicon.svg" alt="" class="logo"> {{ brand_name }}</a>
+  <a class="brand" href="{{ '/admin/finanzen' if is_banking else '/admin' if admin_area else '/' }}"><img src="/static/favicon.svg" alt="" class="logo"> {{ brand_name }}</a>
   <button type="button" class="menu-toggle" aria-label="Menü" aria-expanded="false"><span></span><span></span><span></span></button>
   <div class="nav-links">
-  {% if admin_area %}
+  {% if is_banking %}
+  <a href="/admin/finanzen"{% if request.url.path.startswith(('/admin/finanzen', '/admin/reserves')) %} class="active"{% endif %}>Online-Banking</a>
+  {% elif admin_area %}
   {% set path = request.url.path %}
   {% set is_super_nav = not auth_on or (me and me.is_super) %}
   {% macro nav_link(href, label, exact=false) -%}

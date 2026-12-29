@@ -261,6 +261,7 @@ class Job:
     steps: list
     pin: str
     user: str = ""
+    uid: int = 0  # Benutzer, der den Vorgang gestartet hat (0 = Automatik)
     params: dict = field(default_factory=dict)
     idx: int = 0
     results: list = field(default_factory=list)
@@ -345,6 +346,13 @@ def current_job(access_id: int) -> Optional[Job]:
     return JOBS.get(access_id)
 
 
+def may_answer(job: Job) -> bool:
+    """Rolle „Online-Banking“: nur eigene Vorgänge freigeben, abbrechen oder verdrängen."""
+    if not scope.is_banking():
+        return True
+    return job.uid == scope.current_user.get().id
+
+
 def cancel(access_id: int) -> None:
     with _jobs_lock:
         job = JOBS.pop(access_id, None)
@@ -363,8 +371,11 @@ def start(s: Session, acc: BankAccess, kind: str, steps: list, pin: str, title: 
         raise BankError("FinTS-Produktregistrierung fehlt – oben unter „Einstellungen“ eintragen.")
     if not pin:
         raise BankError("PIN fehlt.")
+    if (running := current_job(acc.id)) is not None and running.waiting and not may_answer(running):
+        raise BankError(f"Gerade wartet ein anderer Vorgang auf Freigabe ({running.title}). Bitte danach erneut versuchen.")
     cancel(acc.id)
-    job = Job(secrets.token_urlsafe(8), acc.id, kind, title, steps, pin, user, params or {})
+    me = scope.current_user.get()
+    job = Job(secrets.token_urlsafe(8), acc.id, kind, title, steps, pin, user, me.id if me else 0, params or {})
     with _jobs_lock:
         JOBS[acc.id] = job
     with job.lock:
@@ -963,8 +974,8 @@ def _auto_run() -> None:
 
 # --------------------------------------------------------------------------- Web
 def refresh_info(s: Session) -> Optional[dict]:
-    """Für den Knopf „Jetzt aktualisieren“ (nur Super-Admin, verbundener Bankzugang)."""
-    if not scope.is_super():
+    """Für den Knopf „Jetzt aktualisieren“ (Super-Admin und Online-Banking, verbundener Bankzugang)."""
+    if not (scope.is_super() or scope.is_banking()):
         return None
     accs = [a for a in s.query(BankAccess).order_by(BankAccess.id) if a.accounts]
     if not accs:
@@ -995,6 +1006,8 @@ def _pin(acc: BankAccess, form) -> str:
 
 
 def _back(acc: Optional[BankAccess] = None) -> str:
+    if scope.is_banking():
+        return "/admin/finanzen/zahlung"
     return "/admin/bank" + (f"#bank-{acc.id}" if acc else "")
 
 
@@ -1244,6 +1257,8 @@ async def transfer(request: Request, s: Session = Depends(get_session)):
 async def job_answer(request: Request, aid: int, s: Session = Depends(get_session)):
     form = await request.form()
     acc = _acc(s, aid)
+    if (j := current_job(aid)) is not None and not may_answer(j):
+        return _redirect(_back(acc), "Diesen Vorgang hat jemand anderes gestartet.")
     if form.get("cancel"):
         running = JOBS.get(aid)
         back = (_safe_back(running.params.get("back", "")) if running else "") or _back(acc)
@@ -1263,6 +1278,8 @@ async def job_answer(request: Request, aid: int, s: Session = Depends(get_sessio
 @router.get("/admin/bank/job/{aid}/poll")
 def job_poll(aid: int):
     """pushTAN: Seite fragt regelmäßig, ob die Freigabe in der App erfolgt ist."""
+    if (j := current_job(aid)) is not None and not may_answer(j):
+        return JSONResponse({"state": "gone", "message": "Diesen Vorgang hat jemand anderes gestartet."}, status_code=403)
     try:
         job = answer(aid, poll=True)
     except BankError as e:
