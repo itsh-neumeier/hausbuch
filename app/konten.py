@@ -222,7 +222,7 @@ def _collapse(rows: list) -> list:
 def txn_rows(s: Session, iban: str = "", start: Optional[date] = None, end: Optional[date] = None, q: str = "",
              art: str = "", kat: int = 0, matcher=None) -> list[dict]:
     """Umsätze (ein Konto oder alle) mit Gegenseite, Kategorie und Lernvorschlag, neueste zuerst."""
-    from . import finance, learn
+    from . import finance, learn, offsets
     from .db import FinTxn
 
     qry = s.query(AccountTxn)
@@ -249,7 +249,7 @@ def txn_rows(s: Session, iban: str = "", start: Optional[date] = None, end: Opti
             by_soft[soft_key(fin, f.booking_date, f.amount, f.purpose)].append(f)
     needle = " ".join(q.split()).lower()
     compact = needle.replace(" ", "")
-    out, open_fin = [], []
+    out, open_fin, adj = [], [], offsets.nets(s)
     for t in rows:
         other = sepa.normalize_iban(t.iban)
         internal = other in own
@@ -263,19 +263,21 @@ def txn_rows(s: Session, iban: str = "", start: Optional[date] = None, end: Opti
             continue
         if art == "aus" and (t.amount >= 0 or (internal and not iban)):
             continue
-        if art == "offen" and (f is None or cat is not None or internal):
+        off = adj.get(f.id, 0.0) if f is not None else 0.0
+        done = bool(off) and not offsets.net(f, adj)  # ganz gegengerechnet → braucht keine Kategorie
+        if art == "offen" and (f is None or cat is not None or internal or done):
             continue
         if kat and (cat is None or cat.id != kat):
             continue
         r = {"t": t, "iban": t.account_iban, "account": nm.get(t.account_iban, "Konto"), "other_iban": other,
              "internal": internal, "title": (nm.get(other) if internal else "") or t.name or t.purpose[:60] or t.info or "Umsatz",
-             "cat": cat, "fin": f, "sugg": None}
+             "cat": cat, "fin": f, "sugg": None, "off": off, "done": done, "links": []}
         if needle:
             hay = " ".join([r["title"], t.name, t.purpose, t.info, cat.name if cat else ""]).lower()
             money = f"{abs(t.amount):.2f}".replace(".", ",")
             if needle not in hay and compact not in other.lower() and compact.replace(".", "") != money:
                 continue
-        if f is not None and cat is None and not internal:
+        if f is not None and cat is None and not internal and not done:
             open_fin.append(f)
         out.append(r)
     if open_fin:
@@ -283,6 +285,10 @@ def txn_rows(s: Session, iban: str = "", start: Optional[date] = None, end: Opti
         for r in out:
             if r["fin"] is not None:
                 r["sugg"] = sg.get(r["fin"].id)
+    links = offsets.partners(s, {r["fin"].id for r in out if r["off"]})
+    for r in out:
+        if r["off"]:
+            r["links"] = links[r["fin"].id]
     return out
 
 
@@ -300,7 +306,8 @@ def sums(rows: list[dict], single: bool) -> dict:
     """Summen der Auswahl; über alle Konten zählen eigene Umbuchungen nicht als Einnahme/Ausgabe."""
     vals = [r["t"].amount for r in rows if single or not r["internal"]]
     inc, out = round(sum(v for v in vals if v > 0), 2), round(sum(v for v in vals if v < 0), 2)
-    return {"ein": inc, "aus": out, "saldo": round(inc + out, 2), "n": len(rows)}
+    return {"ein": inc, "aus": out, "saldo": round(inc + out, 2), "n": len(rows),
+            "off_ein": round(-sum(r["off"] for r in rows if r["off"] < 0), 2), "off_aus": round(sum(r["off"] for r in rows if r["off"] > 0), 2)}
 
 
 def month_options(s: Session, iban: str = "") -> list[tuple[str, str]]:
@@ -445,7 +452,10 @@ def todos(s: Session, d: dict, res: list, exports: list) -> list[dict]:
             add("niedrig", "1 Topf im Minus" if len(r["negative"]) == 1 else f"{len(r['negative'])} Töpfe im Minus",
                 f"zusammen {eur(sum(x['total'] for x in r['negative']))}", base + "#toepfe")
     own = own_ibans(s)
-    unc = [t for t in d["txns"] if d["matcher"].category(t) is None and sepa.normalize_iban(t.iban) not in own]
+    from . import offsets
+
+    adj = offsets.nets(s)
+    unc = [t for t in d["txns"] if d["matcher"].category(t) is None and offsets.net(t, adj) and sepa.normalize_iban(t.iban) not in own]
     if unc:
         add("niedrig", "Umsätze ohne Kategorie", f"{len(unc)} im laufenden Zeitraum",
             f"/admin/finanzen/konto/{d['iban']}?art=offen")

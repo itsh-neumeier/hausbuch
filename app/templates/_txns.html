@@ -8,9 +8,9 @@
     <span class="tx-ic" {% if r.cat %}style="--c:{{ r.cat.color }}"{% endif %}>{% if r.internal %}{{ icon('swap', 18) }}{% else %}{{ r.title.strip()[:1]|upper }}{% endif %}</span>
     <span class="tx-main"><b>{{ r.title }}</b>
       <span class="tx-sub">{% if not single %}<span>{{ r.account }}</span>{% endif %}
-        {% if r.internal %}<span>Umbuchung</span>{% elif r.cat %}<span class="tx-cat"><i style="background:{{ r.cat.color }}"></i>{{ r.cat.name }}</span>{% elif r.sugg %}<span class="tx-hint">Vorschlag: {{ r.sugg[0].name }}</span>{% elif r.fin %}<span class="tx-hint">ohne Kategorie</span>{% endif %}
+        {% if r.internal %}<span>Umbuchung</span>{% elif r.cat %}<span class="tx-cat"><i style="background:{{ r.cat.color }}"></i>{{ r.cat.name }}</span>{% elif r.sugg %}<span class="tx-hint">Vorschlag: {{ r.sugg[0].name }}</span>{% elif r.fin and not r.done %}<span class="tx-hint">ohne Kategorie</span>{% endif %}
         {% if t.purpose and t.purpose != r.title %}<span class="tx-purpose">{{ t.purpose[:90] }}</span>{% endif %}</span></span>
-    <span class="tx-amt{{ ' plus' if t.amount > 0 }}">{{ '+' if t.amount > 0 }}{{ t.amount|eur }}</span>
+    <span class="tx-amt{{ ' plus' if t.amount > 0 }}">{{ '+' if t.amount > 0 }}{{ t.amount|eur }}{% if r.off %}<small>{{ 'gegengerechnet' if r.done else 'zählt ' ~ (t.amount + r.off)|eur }}</small>{% endif %}</span>
   </summary>
   <div class="tx-more">
     <dl>
@@ -20,6 +20,7 @@
       <dt>An</dt><dd>{{ other_side if t.amount < 0 else me_side }}</dd>
       <dt>Verwendungszweck</dt><dd>{{ t.purpose or '–' }}</dd>
       <dt>Buchung</dt><dd>{{ t.booking_date.strftime('%d.%m.%Y') if t.booking_date else '–' }}{% if t.pending %} · vorgemerkt{% endif %}{% if t.info %} · {{ t.info }}{% endif %}{% if t.e2e %} · Ref. {{ t.e2e }}{% endif %}</dd>
+      {% if r.links %}<dt>Gegengerechnet</dt><dd><ul class="tx-links">{% for l in r.links %}<li><b>{{ l.amount|eur }}</b> {{ 'mit' if t.amount < 0 else 'auf' }} {{ l.t.name or l.t.purpose[:40] }}{% if l.t.booking_date %} <span class="muted">vom {{ l.t.booking_date.strftime('%d.%m.%Y') }}</span>{% endif %}</li>{% endfor %}</ul></dd>{% endif %}
     </dl>
     <div class="tx-act">
       {% if r.fin and not r.internal %}
@@ -31,6 +32,7 @@
         <button>Speichern</button>
       </form>
       {% endif %}
+      {% if r.fin and not r.internal and not r.fin.pending %}<a class="btn sec" href="/admin/finanzen/gegenrechnen/{{ r.fin.id }}?back={{ here|urlencode }}">{{ 'Gegenrechnung ändern' if r.off else 'Gegenrechnen' }}</a>{% endif %}
       {% if r.other_iban and not r.internal %}<a class="btn sec" href="/admin/finanzen/zahlung?{{ {'von': r.iban, 'name': t.name, 'iban': r.other_iban, 'betrag': '%.2f'|format(t.amount|abs)|replace('.', ','), 'zweck': t.purpose[:140] if t.amount < 0 else ''}|urlencode }}#ueberweisung">{{ 'Erneut überweisen' if t.amount < 0 else 'Zurücküberweisen' }}</a>{% endif %}
     </div>
   </div>

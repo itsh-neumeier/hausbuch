@@ -224,7 +224,8 @@ def pending(s: Session, building: Building) -> list[Item]:
 
 
 # --------------------------------------------------------------------------- Selbstkredit
-LOAN_MAX_MONTHS = 4
+LOAN_WARN_MONTHS = 4  # darüber nur mit ausdrücklicher Bestätigung
+LOAN_MAX_MONTHS = 120  # nur Schutz vor Tippfehlern
 
 
 def loan_rates(ln) -> list[float]:
@@ -300,6 +301,8 @@ def monthly_surplus(s: Session, months: int = 3, today: Optional[date] = None) -
     sums = defaultdict(float)
     for t in s.query(FinTxn).filter(FinTxn.account_iban == iban, FinTxn.booking_date >= start,
                                     FinTxn.booking_date < end, FinTxn.pending.isnot(True)):
+        if t.amount > 0 and "SELBSTKREDIT AUSZAHLUNG" in " ".join((t.purpose or "").upper().split()):
+            continue  # geliehenes Geld ist kein Überschuss
         sums[t.booking_date.strftime("%Y-%m")] += t.amount
     if len(sums) < min(2, months):
         return None
@@ -307,7 +310,7 @@ def monthly_surplus(s: Session, months: int = 3, today: Optional[date] = None) -
 
 
 def loan_check(s: Session, bld: Building, amount: float, months: int, exclude_id: int = 0) -> dict:
-    """Darf ich mir das leihen? Verfügbar in den Rücklagen, tragbare Rate, höchstens 4 Monate."""
+    """Darf ich mir das leihen? Verfügbar in den Rücklagen, tragbare Rate. Lange Laufzeit und mehrere Kredite gleichzeitig ergeben Hinweise."""
     from .db import SelfLoan
 
     problems = []
@@ -334,10 +337,11 @@ def loan_check(s: Session, bld: Building, amount: float, months: int, exclude_id
         problems.append("Tragbarkeit nicht prüfbar – zu wenige Umsätze des Hauptkontos (mind. 2 volle Monate).")
     elif rate + other_rates > surplus + 0.005:
         problems.append(f"Rate {_de(rate)} €" + (f" + laufende Raten {_de(other_rates)} €" if other_rates else "")
-                        + f" übersteigt den durchschnittlichen Monatsüberschuss von {_de(surplus)} € – kürzer leihen "
+                        + f" übersteigt den durchschnittlichen Monatsüberschuss von {_de(surplus)} € – längere Laufzeit "
                         "oder weniger Betrag.")
     return {"ok": not problems, "problems": problems, "available": available, "free": free, "diff": diff,
-            "outstanding": outstanding, "rate": rate, "other_rates": other_rates, "surplus": surplus}
+            "outstanding": outstanding, "rate": rate, "other_rates": other_rates, "surplus": surplus,
+            "running": len(loans), "long": months > LOAN_WARN_MONTHS}
 
 
 def billing_pending(s: Session, building: Building) -> list[Item]:
@@ -550,7 +554,7 @@ def reserves_page(request: Request, building: int = 0, dl: int = 0, plan: int = 
     dl_export = s.get(SepaExport, dl) if dl else None
     if dl_export is not None and dl_export.building_id != bld.id:
         dl_export = None
-    return _page(request, "reserves.html", loans=loans, loan_info=loan_info, loan_max=LOAN_MAX_MONTHS, refunds=refunds, is_super=scope.is_super(), cycle=cycle, dl_export=dl_export, refunds_total=round(sum(r["amount"] for r in refunds
+    return _page(request, "reserves.html", loans=loans, loan_info=loan_info, loan_max=LOAN_MAX_MONTHS, loan_warn=LOAN_WARN_MONTHS, refunds=refunds, is_super=scope.is_super(), cycle=cycle, dl_export=dl_export, refunds_total=round(sum(r["amount"] for r in refunds
                  if not r["probable"]), 2), next_month=_add_months(date.today().replace(day=1), 1).strftime("%Y-%m"),
                  open_ids=open_ids, pick=PICK, surescore=SURE, detected=detect_standing_orders(s, bld),
                  plan_rows=stats, pot_groups=pot_groups(bal, stats), pots_total=pots_total, free=free, lines=lines, cands=cands, sure=sure, missing=missing,
@@ -1662,6 +1666,9 @@ async def loan_create(request: Request, s: Session = Depends(get_session)):
     chk = loan_check(s, bld, amount, months)
     if not chk["ok"]:
         return _redirect(back, "Selbstkredit nicht möglich: " + " ".join(chk["problems"]))
+    if chk["long"] and not form.get("long_ok"):
+        return _redirect(back, f"Nicht ausgeführt. {months} Monate sind mehr als {LOAN_WARN_MONTHS}: Bitte den Hinweis zur langen "
+                               "Laufzeit bestätigen.")
     if not confirmed(form):
         return _redirect(back, f"Nicht ausgeführt – zur Bestätigung „{CONFIRM_WORD}“ eingeben.")
     me = current(request)

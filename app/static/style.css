@@ -506,3 +506,16 @@ table.pots tr.grp td{background:var(--bg);font-weight:600;color:var(--muted);fon
 .linkbtn{background:none;border:0;padding:0;color:var(--accent);font-size:.85rem;cursor:pointer}
 @media (min-width:861px){.f-sticky{position:sticky;top:calc(var(--head-h,56px) + 12px)}}
 @media (max-width:700px){.f-lcell input{width:82px;padding-left:6px;padding-right:8px}.f-llabel{overflow-wrap:anywhere;hyphens:auto}.f-llabel .dot{display:none}.f-mrow>summary{grid-template-columns:minmax(0,1fr) auto}.f-mrow .f-bar{grid-column:1}.f-mrow .f-brest{font-size:.85rem}.f-mrow .f-bnum{text-align:right}.f-mrow .f-long{display:none}}
+/* Gegenrechnen */
+.of-list{margin-top:10px}
+.of-row{display:grid;grid-template-columns:minmax(0,1fr) auto 104px;gap:4px 14px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+.of-row[hidden]{display:none}
+.of-pick{display:flex;gap:12px;align-items:center;margin:0;min-width:0;color:inherit;font-size:inherit;cursor:pointer}
+.of-pick input{flex:none;width:20px;height:20px;margin:0}
+.of-amt{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.of-amt .muted{display:block;font-size:.82rem}
+.of-row .of-in{margin:0;width:104px;text-align:right}.of-row .of-in:disabled{opacity:.35}
+#offset button:disabled{opacity:.45;cursor:not-allowed}
+.tx-amt small{display:block;text-align:right;font-weight:400;font-size:.8rem;color:var(--muted)}
+.tx-links{list-style:none;margin:0;padding:0}
+@media (max-width:700px){.of-row{grid-template-columns:minmax(0,1fr) auto}.of-row .of-in{grid-column:2;justify-self:end}.of-row .of-in:disabled{display:none}.of-pick .tx-purpose{display:none}}
+.ln-warn{grid-column:1/-1;margin:0}.ln-warn[hidden]{display:none}.ln-warn label.check{margin:8px 0 0}

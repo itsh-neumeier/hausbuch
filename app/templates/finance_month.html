@@ -22,6 +22,7 @@
   <div><span>{{ 'Bisher übrig' if r.running else 'Übrig' }}</span><b class="{{ 'neg' if r.sum.rest < 0 }}">{{ r.sum.rest|eur }}</b></div>
 </div>
 
+{% if r.offset.aus or r.offset.ein %}<p class="muted">Gegengerechnet und nicht mitgezählt: {{ r.offset.aus|eur }} Ausgaben, {{ r.offset.ein|eur }} Eingänge.</p>{% endif %}
 <div class="f-dash">
   <section class="f-main">
     <div class="card">
@@ -36,7 +37,7 @@
           <span class="f-brest muted">{% if x.prev is not none %}{{ delta(x.used - x.prev) }} <span class="f-long">zum Vormonat</span>{% endif %}</span>
         </summary>
         <div class="f-payees">
-          {% for p in x.payees[:12] %}<div class="f-kv"><span>{{ p.name[:60] }}{% if p.n > 1 %} <span class="muted">{{ p.n }}×</span>{% endif %}</span><b class="{{ 'pos' if p.sum > 0 }}">{{ (-p.sum)|eur }}</b></div>{% endfor %}
+          {% for p in x.payees[:12] %}<div class="f-kv"><span>{{ p.name[:60] }}{% if p.n > 1 %} <span class="muted">{{ p.n }}×</span>{% endif %}{% if p.off %} <span class="muted">{{ p.off|eur }} gegengerechnet</span>{% endif %}</span><b class="{{ 'pos' if p.sum > 0 }}">{{ (0 - p.sum)|eur }}</b></div>{% endfor %}
           {% if x.payees|length > 12 %}<p class="muted">und {{ x.payees|length - 12 }} weitere Empfänger</p>{% endif %}
           <p><a href="/admin/finanzen/konto/{{ r.iban }}?tage={{ r.cur.query }}{{ '&kat=' ~ x.cat.id if x.cat else '&art=offen' }}">{{ 'Einzelne Umsätze' if x.cat else 'Kategorie zuordnen' }}</a></p>
         </div>
@@ -63,7 +64,7 @@
       {% for p in r.income[:8] %}<div class="f-kv"><span>{{ p.name[:40] }}{% if p.last %} <span class="muted">{{ p.last.strftime('%d.%m.') }}</span>{% endif %}</span><b class="{{ 'pos' if p.sum > 0 }}">{{ p.sum|eur }}</b></div>
       {% else %}<p class="muted">Noch keine.</p>{% endfor %}</div>
     <div class="card"><h2>Größte Einzelausgaben</h2>
-      {% for t in r.big %}<div class="f-kv"><span><span class="muted">{{ t.booking_date.strftime('%d.%m.') }}</span> {{ (t.name or t.purpose)[:32] }}</span><b>{{ (-t.amount)|eur }}</b></div>
+      {% for x in r.big %}<div class="f-kv"><span><span class="muted">{{ x.t.booking_date.strftime('%d.%m.') }}</span> <a href="/admin/finanzen/gegenrechnen/{{ x.t.id }}?back={{ here|urlencode }}" title="Mit einem Eingang gegenrechnen">{{ (x.t.name or x.t.purpose)[:32] }}</a></span><b>{{ (-x.net)|eur }}</b></div>
       {% else %}<p class="muted">Noch keine.</p>{% endfor %}</div>
     {% if r.transfers %}<div class="card"><h2>Rücklagen &amp; eigene Konten</h2>
       {% for p in r.transfers[:8] %}<div class="f-kv"><span>{{ p.name[:40] }}{% if p.n > 1 %} <span class="muted">{{ p.n }}×</span>{% endif %}</span><b>{{ p.sum|eur }}</b></div>{% endfor %}

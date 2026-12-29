@@ -265,7 +265,7 @@ z. B. „Trinkwasser“ oder „IPTV“ das Häkchen <b>„Rücklage bilden“</
 {% if is_super %}<section class="panel" data-panel="selbstkredit">
 <div class="card">
   <h2>Selbstkredit aus den Rücklagen</h2>
-  <p class="muted">Kurzfristig Geld aus den freien Rücklagen aufs Hauptkonto leihen und in höchstens {{ loan_max }} Monatsraten
+  <p class="muted">Kurzfristig Geld aus den freien Rücklagen aufs Hauptkonto leihen und in Monatsraten
   über den monatlichen Sammelauftrag zurückzahlen. Erlaubt nur, wenn das Geld frei ist (Freies Vermögen bzw. nicht zugeordnet,
   abzüglich laufender Selbstkredite) und die Rate in den durchschnittlichen Monatsüberschuss des Hauptkontos passt.</p>
   <div class="finding-values" style="margin-bottom:8px">
@@ -278,18 +278,29 @@ z. B. „Trinkwasser“ oder „IPTV“ das Häkchen <b>„Rücklage bilden“</
     <input type="hidden" name="building" value="{{ bld.id }}">
     <div><label>Wofür</label><input type="text" name="name" maxlength="40" placeholder="z. B. Überbrückung Dezember"></div>
     <div><label>Betrag (€)</label><input type="text" name="amount" inputmode="decimal" id="ln-amount" required></div>
-    <div><label>Laufzeit</label><select name="months" id="ln-months">{% for m in range(1, loan_max + 1) %}<option value="{{ m }}" {% if m == 3 %}selected{% endif %}>{{ m }} Monat{{ 'e' if m > 1 }}</option>{% endfor %}</select></div>
+    <div><label for="ln-months">Laufzeit (Monate)</label><input type="number" name="months" id="ln-months" min="1" max="{{ loan_max }}" value="3" required></div>
     <div><label>&nbsp;</label><button {% if loan_info.available <= 0 %}disabled{% endif %}>Leihen &amp; auszahlen</button>
       <div class="muted" id="ln-rate" style="font-size:.9rem"></div></div>
+    <div class="warn ln-warn" id="ln-warn" hidden>
+      <b>Wirklich so lange?</b> <span id="ln-text"></span>
+      <label class="check"><input type="checkbox" name="long_ok" value="1" id="ln-ok"> Ja, ich will über {{ loan_warn }} Monate leihen</label>
+    </div>
+    {% if loan_info.running %}<p class="muted ln-warn">Es {{ 'läuft schon 1 Selbstkredit' if loan_info.running == 1 else 'laufen schon ' ~ loan_info.running ~ ' Selbstkredite' }} mit zusammen {{ loan_info.other_rates|eur }} im Monat, offen sind {{ loan_info.outstanding|eur }}. Jeder weitere engt dein Budget zusätzlich ein.</p>{% endif %}
   </form>
   <script>
   (() => { const a = document.getElementById('ln-amount'), m = document.getElementById('ln-months'), o = document.getElementById('ln-rate');
     const surplus = {{ loan_info.surplus if loan_info.surplus is not none else 'null' }}, other = {{ loan_info.other_rates }};
     const f = () => { const v = parseFloat((a.value || '').replace(/\./g, '').replace(',', '.')) || 0, n = +m.value;
-      if (!v) { o.textContent = ''; return; }
+      const long = n > {{ loan_warn }}, box = document.getElementById('ln-warn'), ok = document.getElementById('ln-ok');
+      box.hidden = !long; ok.required = long; if (!long) ok.checked = false;
+      if (long) { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + n); const e = x => x.toLocaleString('de-DE', {style: 'currency', currency: 'EUR'});
+        document.getElementById('ln-text').textContent = 'Mehr als {{ loan_warn }} Monate lassen sich im Budget schwer planen. ' +
+          (v ? 'Bis ' + d.toLocaleDateString('de-DE', {month: 'long', year: 'numeric'}) + ' fehlen dir jeden Monat ' + e(v / n + other) + (other ? ' (mit laufenden Raten)' : '') +
+          (surplus !== null ? ' von ' + e(surplus) + ' Überschuss' : '') + '. ' : '') + 'So lange fehlt das Geld auch in den Rücklagen.'; }
+      if (!v || !(n >= 1)) { o.textContent = ''; return; }
       const r = Math.round(v / n * 100) / 100; o.textContent = n + ' × ' + r.toLocaleString('de-DE', {minimumFractionDigits: 2}) + ' €' +
         (surplus !== null && r + other > surplus ? ' – passt nicht in den Monatsüberschuss' : ''); };
-    a.addEventListener('input', f); m.addEventListener('change', f); })();
+    a.addEventListener('input', f); m.addEventListener('input', f); f(); })();
   </script>
   {% endif %}
   {% if loans %}

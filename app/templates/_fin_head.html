@@ -6,7 +6,7 @@
 {% set fin_super = not request.state.auth_enabled or (me_ and me_.is_super) %}
 {% set fin_set = fp.startswith(('/admin/bank', '/admin/finanzen/lernen', '/admin/finanzen/einstellungen')) %}
 {% set tabs = [('/admin/finanzen', 'Übersicht', 'home', fp == '/admin/finanzen'),
-  ('/admin/finanzen/umsaetze', 'Umsätze', 'list', fp.startswith(('/admin/finanzen/umsaetze', '/admin/finanzen/konto'))),
+  ('/admin/finanzen/umsaetze', 'Umsätze', 'list', fp.startswith(('/admin/finanzen/umsaetze', '/admin/finanzen/konto', '/admin/finanzen/gegenrechnen'))),
   ('/admin/finanzen/zahlung', 'Zahlungen', 'send', fp.startswith(('/admin/finanzen/zahlung', '/admin/finanzen/freigabe'))),
   ('/admin/reserves', 'Rücklagen', 'pot', fp.startswith('/admin/reserves')),
   ('/admin/finanzen/monat', 'Monat', 'chart', fp.startswith('/admin/finanzen/monat')),

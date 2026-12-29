@@ -25,7 +25,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
-from . import secretbox, sepa
+from . import offsets, secretbox, sepa
 from .accounts import _page, _redirect, current
 from .db import (AuditReport, Building, FinTxn, Party, ReservePlan, SepaExport, SessionLocal, User, get_session,
                  get_settings, save_settings)
@@ -266,14 +266,14 @@ def collect(s: Session, p: Pseudo) -> tuple[dict, list[dict]]:
                                       FinTxn.booking_date >= today - timedelta(days=190)).all()
         matcher = d["matcher"]
         months = defaultdict(lambda: defaultdict(float))
-        own_set = own_ibans(s)
+        own_set, adj = own_ibans(s), offsets.nets(s)
         for t in txns:
             if t.booking_date:
                 c = matcher.category(t)
                 idx = (t.booking_date.year - today.year) * 12 + t.booking_date.month - today.month
                 key = "eigene Konten (Umbuchung)" if sepa.normalize_iban(t.iban) in own_set else \
                     (cat_id(c) if c else "unkategorisiert")
-                months[idx][key] += t.amount
+                months[idx][key] += offsets.net(t, adj)
         budgets = [{"kategorie": cat_id(b["cat"]), "budget": p.amt(b["cat"].budget) if b["cat"].budget else None,
                     "verbraucht": p.amt(b["used"]), "schnitt_3m": p.amt(b["avg"]),
                     "rest": p.amt(b["rest"]) if b["rest"] is not None else None} for b in d["budgets"]]

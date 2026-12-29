@@ -381,7 +381,7 @@ def test_transactions_view_filters_transfers_and_backfill():
             konten.invalidate()
             both = konten.txn_rows(s)
             assert len(both) == 3  # Umbuchung nur einmal
-            assert konten.sums(both, False) == {"ein": 900.0, "aus": -20.5, "saldo": 879.5, "n": 3}
+            assert konten.sums(both, False) == {"ein": 900.0, "aus": -20.5, "saldo": 879.5, "n": 3, "off_ein": 0, "off_aus": 0}
             assert len(konten.txn_rows(s, spar)) == 1
             assert [r["t"].amount for r in konten.txn_rows(s, q="20,50")] == [-20.5]
             assert [r["t"].amount for r in konten.txn_rows(s, art="ein")] == [900.0]

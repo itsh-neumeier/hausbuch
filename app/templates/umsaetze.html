@@ -34,7 +34,7 @@
 {% if kat %}<p class="f-chipline"><a class="f-chip" href="{{ link(kat='') }}" title="Filter entfernen"><i style="background:{{ kat.color }}"></i>{{ kat.name }} ✕</a></p>{% endif %}
 
 <div class="card f-txlist">
-  <div class="f-sumline"><span>{{ sums.n }} Umsätze</span><span>Eingänge <b class="pos">{{ sums.ein|eur }}</b></span><span>Ausgaben <b>{{ sums.aus|eur }}</b></span><span>Differenz <b class="{{ 'neg' if sums.saldo < 0 }}">{{ sums.saldo|eur }}</b></span>
+  <div class="f-sumline"><span>{{ sums.n }} Umsätze</span><span>Eingänge <b class="pos">{{ sums.ein|eur }}</b></span><span>Ausgaben <b>{{ sums.aus|eur }}</b></span><span>Differenz <b class="{{ 'neg' if sums.saldo < 0 }}">{{ sums.saldo|eur }}</b></span>{% if sums.off_aus or sums.off_ein %}<span>davon gegengerechnet <b>{% if sums.off_aus %}{{ sums.off_aus|eur }} Ausgaben{% endif %}{{ ', ' if sums.off_aus and sums.off_ein }}{% if sums.off_ein %}{{ sums.off_ein|eur }} Eingänge{% endif %}</b></span>{% endif %}
     <a href="/admin/finanzen/umsaetze.csv?{{ query }}" title="Auswahl als CSV herunterladen">{{ icon('download', 18) }}CSV</a></div>
   {% if groups %}{% include "_txns.html" %}
   {% if shown < sums.n %}<p class="f-more-link"><a class="btn sec" href="{{ link(n=more) }}">Weitere Umsätze anzeigen ({{ shown }} von {{ sums.n }})</a></p>{% endif %}

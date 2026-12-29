@@ -331,6 +331,8 @@ def _due(day: int, start: date, end: date) -> Optional[date]:
 
 # --------------------------------------------------------------------------- Übersicht
 def overview(s: Session, today: Optional[date] = None) -> dict:
+    from .offsets import net, nets
+
     seed(s)
     st = get_settings(s)
     today = today or date.today()
@@ -348,10 +350,11 @@ def overview(s: Session, today: Optional[date] = None) -> dict:
 
     # Budgets
     cats = matcher.cats
+    adj = nets(s)  # gegengerechnete Auslagen zählen weder als Ausgabe noch als Einnahme
     spent = defaultdict(float)
     for t in in_period:
         c = matcher.category(t)
-        spent[c.id if c else 0] += t.amount
+        spent[c.id if c else 0] += net(t, adj)
     first = min((t.booking_date for t in txns if t.booking_date), default=today)
     past = [p for p in months[1:4] if p.start >= first] or months[1:2]  # bis zu 3 volle Finanzmonate
     hist_start = past[-1].start if past else start
@@ -359,7 +362,7 @@ def overview(s: Session, today: Optional[date] = None) -> dict:
     for t in txns:
         if t.booking_date and hist_start <= t.booking_date < start:
             c = matcher.category(t)
-            hist[c.id if c else 0] += t.amount
+            hist[c.id if c else 0] += net(t, adj)
     budgets, fixed = [], []
     for c in cats:
         if c.kind not in ("variabel", "fix") or (c.kind == "fix" and (not c.budget or is_transfer_cat(c))):
@@ -405,10 +408,10 @@ def overview(s: Session, today: Optional[date] = None) -> dict:
     own = own_ibans(s)  # Umbuchungen zwischen eigenen Konten brauchen keine Kategorie
     for t in txns:
         if t.booking_date and t.booking_date >= hist_start and matcher.category(t) is None \
-                and sepa.normalize_iban(t.iban) not in own:
+                and sepa.normalize_iban(t.iban) not in own and net(t, adj):
             u = uncategorized[norm(t.name).strip() or norm(t.purpose).strip()[:30]]
             u["count"] += 1
-            u["sum"] += t.amount
+            u["sum"] += net(t, adj)
             u["name"] = t.name or t.purpose[:40]
             u["example"] = t
     top_unc = sorted(uncategorized.values(), key=lambda u: u["sum"])[:15]
@@ -420,8 +423,8 @@ def overview(s: Session, today: Optional[date] = None) -> dict:
         "free": free, "budget_rest": budget_rest, "per_day": round(room / days_left, 2) if room is not None else None,
         "days_left": days_left, "txns": list(reversed(in_period)), "matcher": matcher, "cats": cats,
         "uncategorized": top_unc, "recurring": rec, "count": len(txns),
-        "income": round(sum(t.amount for t in in_period if t.amount > 0), 2),
-        "outgo": round(sum(t.amount for t in in_period if t.amount < 0), 2),
+        "income": round(sum(net(t, adj) for t in in_period if t.amount > 0), 2),
+        "outgo": round(sum(net(t, adj) for t in in_period if t.amount < 0), 2),
     }
 
 
@@ -480,13 +483,16 @@ def bucket(t: FinTxn, c: Optional[FinCategory], own: set) -> str:
     return "ein" if t.amount > 0 else "aus"
 
 
-def _payees(items: list) -> list[dict]:
+def _payees(items: list, adj: dict) -> list[dict]:
     """Umsätze je Empfänger zusammengefasst, größte Beträge zuerst."""
+    from .offsets import net
+
     rows: dict[str, dict] = {}
     for t in items:
         k = norm(t.name).strip() or norm(t.purpose).strip()[:30]
-        r = rows.setdefault(k, {"name": t.name or t.purpose[:60] or "ohne Namen", "sum": 0.0, "n": 0, "last": None})
-        r["sum"] = round(r["sum"] + t.amount, 2)
+        r = rows.setdefault(k, {"name": t.name or t.purpose[:60] or "ohne Namen", "sum": 0.0, "off": 0.0, "n": 0, "last": None})
+        r["sum"] = round(r["sum"] + net(t, adj), 2) + 0.0
+        r["off"] = round(r["off"] + abs(adj.get(t.id, 0.0)), 2)
         r["n"] += 1
         r["last"] = max(filter(None, (r["last"], t.booking_date)), default=None)
     return sorted(rows.values(), key=lambda r: -abs(r["sum"]))
@@ -495,8 +501,10 @@ def _payees(items: list) -> list[dict]:
 def month_report(s: Session, key: str = "", today: Optional[date] = None, columns: int = 6) -> dict:
     """Was wurde im Finanzmonat wo ausgegeben: je Kategorie mit Empfängern, Limit, Vormonat und Verlauf."""
     from .konten import own_ibans
+    from .offsets import net, nets
 
     seed(s)
+    adj = nets(s)
     today = today or date.today()
     iban = finance_iban(s)
     matcher = Matcher(s)
@@ -518,10 +526,10 @@ def month_report(s: Session, key: str = "", today: Optional[date] = None, column
         b = bucket(t, c, own)
         if b == "ignoriert":
             continue
-        totals[p.key][b] += t.amount
+        totals[p.key][b] += net(t, adj)
         cid = c.id if c else 0
         if b == "aus":
-            cells[cid][p.key] -= t.amount
+            cells[cid][p.key] -= net(t, adj)
         if p is cur:
             (mine["aus"][cid] if b == "aus" else mine[b]).append(t)
     for v in totals.values():
@@ -538,20 +546,26 @@ def month_report(s: Session, key: str = "", today: Optional[date] = None, column
                      "pct": min(100, max(0, round(used / limit * 100))) if limit else 0,
                      "prev": round(per.get(prev.key, 0.0), 2) + 0.0 if prev else None,
                      "by": {p.key: round(per.get(p.key, 0.0), 2) + 0.0 for p in shown},
-                     "payees": _payees(mine["aus"][cid]) if cid in mine["aus"] else [], "n": len(mine["aus"].get(cid, []))})
+                     "payees": _payees(mine["aus"][cid], adj) if cid in mine["aus"] else [], "n": len(mine["aus"].get(cid, []))})
     rows.sort(key=lambda r: -r["used"])
-    big = sorted((t for items in mine["aus"].values() for t in items if t.amount < 0), key=lambda t: t.amount)[:8]
+    big = sorted(({"t": t, "net": net(t, adj)} for items in mine["aus"].values() for t in items if net(t, adj) < 0),
+                 key=lambda r: r["net"])[:8]
+    here = [t for t in txns if cur.has(t.booking_date) and adj.get(t.id)]
+    offset = {"aus": round(sum(adj[t.id] for t in here if t.amount < 0), 2),
+              "ein": round(-sum(adj[t.id] for t in here if t.amount > 0), 2)}
     return {"iban": iban, "cur": cur, "months": months, "newer": months[i - 1] if i else None,
             "older": months[i + 1] if i + 1 < len(months) else None, "running": i == 0 and cur.end >= today,
             "rows": rows, "shown": shown, "totals": totals, "sum": totals[cur.key], "count": len(txns),
-            "income": _payees(mine["ein"]), "transfers": _payees(mine["um"]), "big": big, "matcher": matcher,
+            "income": [p for p in _payees(mine["ein"], adj) if p["sum"]], "transfers": _payees(mine["um"], adj), "big": big, "offset": offset, "matcher": matcher,
             "over": [r for r in rows if r["rest"] is not None and r["rest"] < 0]}
 
 
 def limit_rows(s: Session, today: Optional[date] = None) -> dict:
     """Alle Ausgaben-Kategorien mit Durchschnitt, letztem vollen Monat und Vorschlag fürs Limit."""
     from .konten import own_ibans
+    from .offsets import net, nets
 
+    adj = nets(s)
     today = today or date.today()
     data = overview(s, today)
     first = min((t.booking_date for t in s.query(FinTxn).filter(FinTxn.account_iban == data["iban"]) if t.booking_date),
@@ -567,9 +581,9 @@ def limit_rows(s: Session, today: Optional[date] = None) -> dict:
         c = data["matcher"].category(t)
         b = bucket(t, c, own)
         if b in flow:
-            flow[b] += t.amount
+            flow[b] += net(t, adj)
         elif b == "aus" and c is not None:
-            use[c.id][p.key] -= t.amount
+            use[c.id][p.key] -= net(t, adj)
     n = max(len(past), 1)
     up = lambda x: float(int((x + 9.99) // 10 * 10)) if x > 0 else 0.0  # noqa: E731
     rows = {"variabel": [], "fix": []}

@@ -400,13 +400,17 @@ def test_self_loan_checks_payout_and_monthly_rates():
             b = s.get(Building, bid)
             chk = reserves.loan_check(s, b, 900, 3, )
             assert chk["available"] == 1300.0 and chk["surplus"] is not None
-            assert reserves.loan_check(s, b, 900, 5)["ok"] is False  # max. 4 Monate
+            assert reserves.loan_check(s, b, 900, 5)["long"] and not reserves.loan_check(s, b, 900, 4)["long"]
+            assert reserves.loan_check(s, b, 900, 12)["ok"] and not reserves.loan_check(s, b, 900, 0)["ok"]
             assert not reserves.loan_check(s, b, 1500, 4)["ok"]  # mehr als frei
         # Rate zu hoch für den Überschuss
         surplus = chk["surplus"]
         r = c.post("/admin/reserves/loan", data={"building": bid, "name": "Test", "amount": f"{surplus * 2:.2f}",
                                                   "months": "1", "confirm": "AUSFÜHREN"})
         assert "übersteigt den durchschnittlichen Monatsüberschuss" in r.text
+        # über 4 Monate nur mit eigener Bestätigung
+        long = {"building": bid, "name": "Lang", "amount": "600", "months": "12", "confirm": "AUSFÜHREN"}
+        assert "Hinweis zur langen Laufzeit bestätigen" in c.post("/admin/reserves/loan", data=long).text
         # ohne Bestätigung nichts
         r = c.post("/admin/reserves/loan", data={"building": bid, "name": "Dezember", "amount": "300", "months": "3"})
         assert "AUSFÜHREN" in r.text
@@ -437,3 +441,14 @@ def test_self_loan_checks_payout_and_monthly_rates():
             reserves.loan_tick(s, b)
             assert s.get(SelfLoan, ln.id).status == "getilgt"
             assert not any(r["ref"].startswith("kr:") for r in reserves.balances(s, b))
+            # ausgezahltes Kreditgeld auf dem Hauptkonto erhöht den Überschuss nicht
+            before = reserves.monthly_surplus(s, today=date(2026, 12, 5))
+            s.add(FinTxn(account_iban=GIRO, booking_date=date(2026, 11, 15), amount=900, purpose="SELBSTKREDIT AUSZAHLUNG X", digest="kr"))
+            s.flush()
+            assert reserves.monthly_surplus(s, today=date(2026, 12, 5)) == before
+            s.rollback()
+        assert "12 Raten à 50,00 €" in c.post("/admin/reserves/loan", data={**long, "long_ok": "1"}).text
+        with SessionLocal() as s:
+            ln = s.query(SelfLoan).filter(SelfLoan.months == 12).one()
+            assert reserves.loan_rates(ln) == [50.0] * 12
+            assert len(reserves.loan_pending(s, s.get(Building, bid), today=reserves._add_months(reserves._month(ln.start), 20))) == 12

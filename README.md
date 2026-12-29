@@ -344,11 +344,13 @@ die Umsätze wieder dem richtigen Topf zu. Alte Schreibweisen trägt man unter �
 ### Selbstkredit aus den Rücklagen
 
 Unter Rücklagen → 💳 Selbstkredit kurzfristig Geld aus den freien Rücklagen aufs Hauptkonto leihen.
-- **Rückzahlung:** in **höchstens 4 Monatsraten** ab dem Folgemonat, automatisch im monatlichen Sammelauftrag
+- **Rückzahlung:** in Monatsraten ab dem Folgemonat, Laufzeit frei wählbar, automatisch im monatlichen Sammelauftrag
   (Topf „Selbstkredit · …“, das Minus ist der offene Betrag). Nach der letzten Rate gilt er als getilgt.
 - **Nur wenn tragbar:** Der Betrag muss frei sein (Freies Vermögen und nicht zugeordnetes Geld, abzüglich laufender
   Selbstkredite). Die Rate muss zusammen mit laufenden Raten in den durchschnittlichen Monatsüberschuss des
   Hauptkontos der letzten 3 Monate passen.
+- **Über 4 Monate** erscheint ein Hinweis mit Rate und Enddatum, der eigens bestätigt werden muss. Laufende Selbstkredite
+  werden beim Leihen angezeigt; ausgezahltes Kreditgeld zählt nicht als Überschuss.
 - **Auszahlung:** per FinTS (Umbuchung vom Sparkonto) nach Bestätigung „AUSFÜHREN“ und pushTAN, sonst als
   Datei bzw. Überweisungsvorlage.
 
@@ -366,6 +368,9 @@ Aufbau wie im Online-Banking, am Desktop mit Reitern, am Handy mit fester Leiste
 - **Monat** (Monatsübersicht): Einnahmen, Ausgaben, Rücklagen und was übrig ist; je Kategorie Limit, Vergleich zum
   Vormonat und aufklappbar alle Empfänger, dazu größte Einzelausgaben und Verlauf über 6 Monate. Umbuchungen auf eigene
   Konten zählen nicht als Ausgabe. Grundlage ist das Hauptkonto.
+- **Gegenrechnen** (Umsatz aufklappen → Gegenrechnen): Zahlt jemand eine Auslage zurück, lässt sich der Eingang auf eine
+  oder mehrere Ausgaben verteilen, auch in Teilbeträgen; ebenso umgekehrt von der Ausgabe aus. Der verrechnete Betrag
+  zählt nicht in Limits, Budget und Monatsübersicht. Kontostand und Umsätze bleiben, wie sie sind.
 - **Budget** und **Prüfung** (Kassenprüfung).
 - **Finanzmonat:** von Gehalt zu Gehalt, Gehaltstag in den Einstellungen (Standard 25). Kommt das Gehalt wegen
   Wochenende oder Feiertag bis zu 5 Tage früher, beginnt der Monat mit dem Eingang; ein zweites Gehalt danach beginnt
