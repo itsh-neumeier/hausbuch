@@ -151,6 +151,37 @@ def test_monthly_automation_uses_template():
         assert [p["total"] for p in _runs(bid)[-1].result["parties"]] == [15]
 
 
+def test_invoice_to_single_party():
+    with TestClient(app) as c:
+        bid, a, b, iptv, net = _setup(c, "R7")
+        allp = [(a, iptv), (b, iptv), (a, net)]
+        fee = {"name": "Gebühr", "amount": "8", "mode": "equal"}
+        rent = {"name": "Router", "amount": "5", "keep": "1"}
+        r = c.post("/admin/billings/run", data=_form(bid, "2027-01", allp, extras=[fee, rent], to=[b], save_template="1"))
+        assert "1 Rechnung(en) angelegt" in r.text and "nur für R7 B" in r.text
+        x = _runs(bid)[0]
+        assert [(p["id"], p["total"]) for p in x.result["parties"]] == [(b, 23)]  # IPTV-Anteil 10 + 8 + 5
+        assert x.pick == {str(b): [iptv]} and x.run_to == [b]
+        with SessionLocal() as s:
+            bld = s.get(Building, bid)
+            nxt = runs.defaults(s, bld, date(2027, 2, 1))
+            assert nxt.to == [b] and nxt.checked == set(allp)  # Haken der anderen Partei bleiben erhalten
+            assert [p["id"] for p in runs.preview(s, nxt)["parties"]] == [b]
+            same = runs.defaults(s, bld, date(2027, 1, 1))  # derselbe Monat: Rest nur noch für A
+            assert same.checked == {(a, iptv), (a, net)} and [e["party_ids"] for e in same.extras] == [[a]]
+            runs.save_template(s, same, runs.grid(s, bld, date(2027, 1, 1)))
+            assert bld.run_template["extras"][0]["party_ids"] == []  # Vorlage wird dadurch nicht kleiner
+        # im Entwurf auf die andere Partei umstellen
+        c.post(f"/admin/billings/{x.id}", data={"title": x.title, "period_start": "2027-01-01", "period_end": "2027-01-31", "mode": "abrechnung",
+                                                "label": "Leistungen", "pick_form": "1", "to": [a], "pick": [f"{p}|{r}" for p, r in allp]})
+        assert [(p["id"], p["total"]) for p in _runs(bid)[0].result["parties"]][0][0] == a
+        # gelöschte Partei in der Vorlage: Automatik rechnet dann nicht plötzlich alle ab
+        with SessionLocal() as s:
+            bld = s.get(Building, bid)
+            bld.run_template = {**bld.run_template, "to": [99999]}
+            assert runs.create(s, runs.defaults(s, bld, date(2027, 3, 1))) is None
+
+
 def test_no_electricity_warnings_on_service_billing():
     with TestClient(app) as c:
         bid, a, b, iptv, net = _setup(c, "R6")

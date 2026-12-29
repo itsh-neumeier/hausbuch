@@ -489,6 +489,7 @@ class Billing(Base):
     run_label: Mapped[str] = mapped_column(String(60), default="")  # Bezeichnung, z. B. „Leistungen“
     run_id: Mapped[str] = mapped_column(String(32), default="", index=True)  # gegen doppeltes Absenden
     pick: Mapped[dict] = mapped_column(JSON, default=dict)  # {Partei-ID: [fc:<id>, al:<id>]}, leer = alle Positionen
+    run_to: Mapped[list] = mapped_column(JSON, default=list)  # Rechnung nur an diese Parteien, leer = alle
     extras: Mapped[list] = mapped_column(JSON, default=list)  # Sonderpositionen: id, name, amount, mode, party_ids
     notified: Mapped[list] = mapped_column(JSON, default=list)  # Benutzer-IDs, die per Push benachrichtigt wurden
     notes: Mapped[str] = mapped_column(Text, default="")

@@ -478,5 +478,9 @@ table.pots tr.grp td{background:var(--bg);font-weight:600;color:var(--muted);fon
 .extra-row{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 12px;min-width:0}
 .extra-row .grid{margin:0}
 .extra-for{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-top:10px}
+.run-to{display:flex;flex-wrap:wrap;gap:10px 22px}
+.run-to label{display:inline-flex;gap:8px;align-items:center;margin:0;color:inherit;cursor:pointer}
+.run-to input{width:auto;margin:0}
+[data-party][hidden]{display:none}
 .extra-for label{display:inline-flex;gap:6px;align-items:center;margin:0;color:inherit}
 .extra-for button{margin:0 0 0 auto}

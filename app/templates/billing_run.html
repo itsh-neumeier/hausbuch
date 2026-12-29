@@ -17,9 +17,11 @@
 <form method="post" action="/admin/billings/run" id="run-form">
   <input type="hidden" name="building_id" value="{{ bld.id }}"><input type="hidden" name="run_id" value="{{ run.run_id }}">
   <input type="hidden" name="mode" value="{{ run.mode }}"><input type="hidden" name="month" value="{{ run.start.strftime('%Y-%m') }}">
+  <h2>Rechnung an</h2>
+  <div class="card">{% with to = run.to %}{% include "_run_to.html" %}{% endwith %}</div>
   <h2>Leistungen je Partei</h2>
   <div class="card">
-    {% if tpl %}<p class="muted" style="margin-top:0">Vorbelegt mit der Vorlage vom {{ tpl.saved[:10]|de_date }}. Später angelegte Positionen und Parteien sind zusätzlich angehakt.</p>{% endif %}
+    {% if tpl %}<p class="muted" style="margin-top:0">Vorbelegt mit der Vorlage vom {{ tpl.saved[:10]|de_date }}. {% if tpl.to %}Rechnung nur an die oben gewählten Parteien. {% endif %}Später angelegte Positionen und Parteien sind zusätzlich angehakt.</p>{% endif %}
     {% include "_run_grid.html" %}
   </div>
   <h2>Sonderpositionen</h2>
@@ -32,7 +34,7 @@
     <label for="rl">Bezeichnung der Rechnung</label>
     <input type="text" id="rl" name="label" maxlength="60" value="{{ run.label }}" placeholder="z. B. IPTV &amp; Internet">
     <div id="run-preview" style="margin-top:14px">{% include "_run_preview.html" %}</div>
-    <div class="check"><input type="checkbox" name="save_template" id="stpl" value="1" {% if save_tpl %}checked{% endif %}><label for="stpl" style="margin:0">Als Vorlage für den nächsten Monat speichern <span class="muted">(ohne Haken bleibt die bisherige Vorlage unverändert)</span></label></div>
+    <div class="check"><input type="checkbox" name="save_template" id="stpl" value="1" {% if save_tpl %}checked{% endif %}><label for="stpl" style="margin:0">Als Vorlage für den nächsten Monat speichern, samt Auswahl „Rechnung an“ <span class="muted">(ohne Haken bleibt die bisherige Vorlage unverändert)</span></label></div>
     <button name="action" value="draft">Als Entwurf anlegen</button>
     {% if send_ok %}<button class="sec" name="action" value="send" data-ask="Rechnungen abschließen{{ ", im Mieterportal veröffentlichen" if auto_pub }} und sofort an die Parteien versenden?">Abschließen und versenden</button>
     {% else %}<button class="sec" name="action" value="finalize" data-ask="Rechnungen abschließen{{ " und im Mieterportal veröffentlichen" if auto_pub }}? Die Werte werden eingefroren.">Abschließen</button>{% endif %}

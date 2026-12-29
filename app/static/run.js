@@ -24,11 +24,21 @@
       box.innerHTML = document.getElementById("extra-tpl").innerHTML.replaceAll("__i__", next++);
       const row = box.firstElementChild;
       list.append(row);
+      narrow();
       row.querySelector("[data-name]").focus();
     }
     const del = e.target.closest("[data-extra-del]");
     if (del) { del.closest("[data-extra]").remove(); refresh(); }
   });
+
+  // „Rechnung an“: nicht gewählte Parteien in Tabelle und Sonderpositionen ausblenden
+  const to = document.querySelector("[data-run-to]");
+  const narrow = () => {
+    if (!to) return;
+    const ids = [...to.querySelectorAll("input:checked")].map((i) => i.value);
+    document.querySelectorAll("[data-party]").forEach((el) => { el.hidden = ids.length > 0 && !ids.includes(el.dataset.party); });
+  };
+  if (to) { to.addEventListener("change", narrow); narrow(); }
   if (!form) return;
 
   form.addEventListener("input", refresh);

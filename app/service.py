@@ -399,6 +399,9 @@ def recompute(s: Session, b: Billing, daily: bool = True, store: bool = True, sk
     }
     result["building"] = building_info(s, b, st)
     result["hints"] = []
+    if run and b.run_to:  # Rechnung nur an diese Parteien; ihr Anteil an den Kosten bleibt gleich
+        result["parties"] = [rp for rp in result["parties"] if rp["id"] in b.run_to]
+        parties = [p for p in parties if p.id in b.run_to]
     if b.pick:  # ausgewählte Positionen je Partei
         for rp in result["parties"]:
             chosen = set(b.pick.get(str(rp["id"])) or [])

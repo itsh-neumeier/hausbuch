@@ -57,6 +57,8 @@ Stromrechnung hochgeladen oder erfasst wird. Das geht für jedes Gebäude.
 - **Vorauszahlung oder Abrechnung:** Die Art bestimmt den Titel, z. B. „Vorauszahlung Leistungen 01/2027“. Er steht in
   PDF, Mail, Verwendungszweck und Portal. Vorgeschlagen wird bei der Vorauszahlung der laufende Monat (ab dem 16. der
   nächste), bei der Abrechnung der Vormonat.
+- **Rechnung an:** eine oder mehrere Parteien; keine Auswahl = alle. Der Anteil an geteilten Kosten ändert sich dadurch
+  nicht, Sonderpositionen gelten dann nur für die gewählten Parteien.
 - **Leistungen je Partei:** Je Position und Partei ein Haken. Verbrauchsabhängige Umlagen (Strom, Wasser) sind nicht dabei.
 - **Sonderpositionen:** freie Zeilen wie eine einmalige Bereitstellungsgebühr oder eine Gutschrift (Minusbetrag), je
   Partei, gleichmäßig oder nach m². Sie lassen sich auch in jeder Nebenkostenabrechnung im Entwurf ergänzen und

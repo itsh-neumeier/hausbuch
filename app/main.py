@@ -1035,7 +1035,8 @@ async def run_create(request: Request, s: Session = Depends(get_session)):
     msg = f"{b.title}: {len(b.result['parties'])} Rechnung(en) angelegt"
     if save_tpl:
         runs.save_template(s, run, g)
-        msg += " · Vorlage gespeichert"
+        msg += " · Vorlage gespeichert" + (" (nur für " + ", ".join(p["name"] for p in g["parties"] if p["id"] in run.to) + ")"
+                                           if run.to else "")
     if form.get("action") in ("finalize", "send"):
         msg += " · " + service.finalize(s, b, send=form.get("action") == "send")
     return redirect(f"/admin/billings/{b.id}", msg)
@@ -1158,7 +1159,8 @@ async def billing_save(request: Request, bid: int, s: Session = Depends(get_sess
             b.title = f"{service.run_title(b.run_mode, b.run_label)} {b.period_start:%m/%Y}"
         if form.get("pick_form"):
             g = runs.grid(s, s.get(Building, b.building_id), b.period_start, exclude=b.id)
-            b.pick = runs.Run(None, b.period_start, b.run_mode, b.run_label, checked=runs.parse_pick(form, g)).pick
+            b.run_to = runs.parse_to(form, g)
+            b.pick = runs.Run(None, b.period_start, b.run_mode, b.run_label, checked=runs.parse_pick(form, g), to=b.run_to).pick
     b.notes = str(form.get("notes", "")).strip()
     values = {}
     for k, v in form.items():

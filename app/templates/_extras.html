@@ -9,7 +9,7 @@
     <div><label for="xm{{ i }}">Berechnung</label><select id="xm{{ i }}" name="x_mode_{{ i }}" {{ 'disabled' if ro }}>{% for k, v in splits.items() %}<option value="{{ k }}" {% if x.mode == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
   </div>
   <div class="extra-for"><span class="muted">Für (keine Auswahl = alle):</span>
-    {% for p in parties %}<label><input type="checkbox" name="x_party_{{ i }}" value="{{ p.id }}" {% if p.id in (x.party_ids or []) %}checked{% endif %} {{ 'disabled' if ro }}> {{ p.name }}</label>{% endfor %}
+    {% for p in parties %}<label data-party="{{ p.id }}"><input type="checkbox" name="x_party_{{ i }}" value="{{ p.id }}" {% if p.id in (x.party_ids or []) %}checked{% endif %} {{ 'disabled' if ro }}> {{ p.name }}</label>{% endfor %}
     {% if x.tpl %}<span class="badge">aus der Vorlage</span>{% endif %}
     {% if not ro %}<button type="button" class="sec" data-extra-del>Entfernen</button>{% endif %}
   </div>

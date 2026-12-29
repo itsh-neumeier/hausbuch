@@ -1,0 +1,5 @@
+{# Empfänger: Rechnung nur an diese Parteien – g (runs.grid), to, ro #}
+<div class="run-to" data-run-to>
+  {% for p in g.parties %}<label><input type="checkbox" name="to" value="{{ p.id }}" {% if p.id in (to or []) %}checked{% endif %} {{ 'disabled' if ro }}> {{ p.name }}{% if p.unit_id %} <span class="muted">{{ p.unit_id }}</span>{% endif %}</label>{% endfor %}
+</div>
+<p class="muted" style="margin-bottom:0">Keine Auswahl = alle Parteien. Mit Auswahl bekommen nur diese Parteien eine Rechnung; ihr Anteil an geteilten Kosten bleibt gleich.</p>

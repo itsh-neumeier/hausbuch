@@ -133,6 +133,8 @@
 <h2>{{ 'Abrechnung' if svc else 'Rechnung des Stromanbieters' }}</h2>
 <div class="card">{% include "_bill_fields.html" %}</div>
 {% if g %}
+<h2>Rechnung an</h2>
+<div class="card">{% with to = b.run_to %}{% include "_run_to.html" %}{% endwith %}</div>
 <h2>Leistungen je Partei</h2>
 <div class="card"><input type="hidden" name="pick_form" value="1">{% include "_run_grid.html" %}</div>
 {% endif %}

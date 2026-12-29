@@ -4,11 +4,11 @@
 <a href="/admin/costs?building={{ (bld.id if bld else b.building_id) or '' }}">Fixkosten anlegen</a> oder unten eine Sonderposition eintragen.</p>
 {% else %}
 <div class="scroll"><table class="run-grid">
-  <tr><th>Position</th>{% for p in g.parties %}<th class="r">{{ p.name }}{% if p.unit_id %}<br><span class="muted">{{ p.unit_id }}</span>{% endif %}</th>{% endfor %}</tr>
+  <tr><th>Position</th>{% for p in g.parties %}<th class="r" data-party="{{ p.id }}">{{ p.name }}{% if p.unit_id %}<br><span class="muted">{{ p.unit_id }}</span>{% endif %}</th>{% endfor %}</tr>
   {% for r in g['rows'] %}
   <tr><td><b>{{ r.name }}</b></td>
     {% for p in g.parties %}{% set c = r.cells.get(p.id) %}
-    <td class="r">{% if c %}<label class="cell"><input type="checkbox" name="pick" value="{{ p.id }}|{{ r.ref }}" {% if (p.id, r.ref) in checked %}checked{% endif %} {{ 'disabled' if ro }} aria-label="{{ r.name }} für {{ p.name }}"> {{ c.amount|eur }}</label>
+    <td class="r" data-party="{{ p.id }}">{% if c %}<label class="cell"><input type="checkbox" name="pick" value="{{ p.id }}|{{ r.ref }}" {% if (p.id, r.ref) in checked %}checked{% endif %} {{ 'disabled' if ro }} aria-label="{{ r.name }} für {{ p.name }}"> {{ c.amount|eur }}</label>
       {% if c.billed %}<a class="muted done-in" href="/admin/billings/{{ c.billed.id }}">schon in „{{ c.billed.title }}“</a>{% endif %}
       {% else %}<span class="muted">–</span>{% endif %}</td>
     {% endfor %}</tr>
