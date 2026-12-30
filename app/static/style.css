@@ -377,6 +377,7 @@ html.js .panel:not(.on){display:none}
 .tx-noteform{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin:0 0 14px;max-width:640px}
 .tx-noteform label,.tx-noteform textarea{width:100%;margin:0}.tx-noteform button{margin:0}
 .md-row{display:flex;gap:14px 28px;flex-wrap:wrap;justify-content:space-between;align-items:center;scroll-margin-top:80px}
+.f-exp>summary{cursor:pointer}.f-exp p{margin:6px 0}.f-exp button{margin:0 0 6px}
 .md-once,.md-group{margin:6px 0 12px}.md-once>summary,.md-group>summary{cursor:pointer;padding:10px 0}
 .md-info{display:flex;flex-direction:column;gap:3px;flex:1 1 320px;min-width:0;overflow-wrap:anywhere;font-size:.92rem}.md-info b{font-size:1rem}
 .md-row form{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}.md-row label,.md-row button{margin:0}

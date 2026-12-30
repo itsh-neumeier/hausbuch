@@ -11,6 +11,7 @@ Grundlage sind die Umsätze und Kontostände aus dem CAMT-/CSV-Kontoauszug (ders
 
 from __future__ import annotations
 
+import json
 import re
 from collections import defaultdict
 from dataclasses import dataclass
@@ -395,9 +396,17 @@ def recurring(txns: list, matcher: Matcher, start: date) -> list[dict]:
         amount = round(median(t.amount for t, _ in last3), 2)
         c = last3[-1][1]
         out.append({"key": key, "name": payee.label(last3[-1][0], 40), "amount": amount,
-                    "day": int(median(t.booking_date.day for t, _ in similar)), "category": c,
+                    "day": int(median(t.booking_date.day for t, _ in similar)), "category": c, "last": [t for t, _ in reversed(last3)],
                     "kind": c.kind if c else ("einnahme" if amount > 0 else "fix"), "months": len(months)})
     return sorted(out, key=lambda r: r["amount"])
+
+
+def not_expected(s: Session) -> set:
+    """Regelmäßige Zahlungen, die nicht mehr erwartet werden sollen (von Hand ausgeblendet)."""
+    try:
+        return set(json.loads(get_settings(s).get("fin_not_expected") or "[]"))
+    except ValueError:
+        return set()
 
 
 def _due(day: int, start: date, end: date) -> Optional[date]:
@@ -411,6 +420,42 @@ def _due(day: int, start: date, end: date) -> Optional[date]:
             return cand
         d = _add_months(d.replace(day=1), 1)
     return None
+
+
+def parse_euro(v) -> float:
+    """„1.000“, „1.000,00“, „1000.50“ oder „-1000“ → Betrag ohne Vorzeichen; Unlesbares → 0."""
+    v = re.sub(r"[\s€−-]", "", str(v or ""))
+    if "," in v or re.fullmatch(r"\d{1,3}(\.\d{3})+", v):
+        v = v.replace(".", "").replace(",", ".")
+    try:
+        return round(float(v or 0), 2)
+    except ValueError:
+        return 0.0
+
+
+def dispo_history(txns: list, balance: float, as_of: date, months: list, columns: int = 6) -> list[dict]:
+    """Je Finanzmonat der tiefste Tagesendstand und die Tage im Minus, vom heutigen Saldo aus zurückgerechnet."""
+    moved = defaultdict(float)
+    for t in txns:
+        if t.booking_date and not t.pending and t.booking_date <= as_of:
+            moved[t.booking_date] += t.amount
+    if not moved:
+        return []
+    first, stand, day, out = min(moved), balance, as_of, []
+    for p in months[:columns]:
+        if p.end < first:
+            break
+        row = {"period": p, "low": None, "days": 0}
+        while day >= max(p.start, first):
+            if day <= p.end:
+                eod = round(stand, 2)
+                row["low"] = eod if row["low"] is None else min(row["low"], eod)
+                row["days"] += eod < 0
+            stand -= moved.get(day, 0.0)
+            day -= timedelta(days=1)
+        if row["low"] is not None:
+            out.append(row)
+    return out
 
 
 # --------------------------------------------------------------------------- Übersicht
@@ -461,8 +506,18 @@ def overview(s: Session, today: Optional[date] = None) -> dict:
     rec = recurring(txns, matcher, start)
     done_keys = {_key(t) for t in txns if t.booking_date and start <= t.booking_date <= as_of} | \
         {_key(t) for t in pending}  # vorgemerkt = schon unterwegs
-    expected = []
+    from .konten import names, own_ibans
+
+    own, acct, hide = own_ibans(s), names(s), not_expected(s)  # own: Umbuchungen zwischen eigenen Konten brauchen keine Kategorie
+    expected, hidden = [], []
     for r in rec:
+        other = sepa.normalize_iban(r["last"][0].iban)
+        if other and other in own:  # der eigene Name als Empfänger sagt nichts, das Zielkonto schon
+            r["internal"] = True
+            r["name"] = f"Umbuchung {'auf' if r['amount'] < 0 else 'von'} {acct.get(other) or 'eigenes Konto …' + other[-4:]}"
+        if r["key"] in hide:
+            hidden.append(r)
+            continue
         if r["key"] in done_keys:
             continue
         due = _due(r["day"], start, end)
@@ -482,14 +537,14 @@ def overview(s: Session, today: Optional[date] = None) -> dict:
             proj += e["amount"]
             if proj < low:
                 low, low_day = proj, e["due"]
+    dispo = parse_euro(st.get("fin_dispo"))
+    # Der Dispo ist kein verfügbares Geld: Spielraum und „frei“ rechnen weiter bis zum Puffer, er bestimmt nur die Warnstufe
+    risk = "" if low is None else "gesperrt" if low < -dispo and low < 0 else "dispo" if low < 0 else "puffer" if low < buffer else ""
     budget_rest = round(sum(max(b["rest"] or 0, 0) for b in budgets), 2)
     room = round(low - buffer, 2) if low is not None else None
     free = round(room - budget_rest, 2) if room is not None else None
     days_left = max((end - max(today, as_of)).days + 1, 1)
     uncategorized = defaultdict(lambda: {"count": 0, "sum": 0.0, "name": "", "example": None})
-    from .konten import own_ibans
-
-    own = own_ibans(s)  # Umbuchungen zwischen eigenen Konten brauchen keine Kategorie
     for t in txns:
         if t.booking_date and t.booking_date >= hist_start and matcher.category(t) is None \
                 and sepa.normalize_iban(t.iban) not in own and net(t, adj):
@@ -501,7 +556,9 @@ def overview(s: Session, today: Optional[date] = None) -> dict:
     top_unc = sorted(uncategorized.values(), key=lambda u: u["sum"])[:15]
     return {
         "iban": iban, "balance": balance, "as_of": as_of, "pending_sum": pending_sum, "pending_count": len(pending), "start": start, "end": end, "period": cur, "periods": months,
-        "budgets": budgets, "fixed": fixed, "expected": expected, "exp_in": round(sum(e["amount"] for e in expected if e["amount"] > 0), 2),
+        "budgets": budgets, "fixed": fixed, "expected": expected, "hidden": hidden, "dispo": dispo, "risk": risk,
+        "overdraft": round(max(-(balance + pending_sum), 0), 2) if balance is not None else 0.0,
+        "dispo_months": dispo_history(txns, balance, as_of, months) if balance is not None else [], "exp_in": round(sum(e["amount"] for e in expected if e["amount"] > 0), 2),
         "exp_out": round(sum(e["amount"] for e in expected if e["amount"] < 0), 2), "low": low, "low_day": low_day,
         "proj_end": round(proj - budget_rest, 2) if proj is not None else None, "buffer": buffer, "room": room,
         "free": free, "budget_rest": budget_rest, "per_day": round(room / days_left, 2) if room is not None else None,
@@ -524,6 +581,13 @@ def budget_alerts(s: Session, today: Optional[date] = None) -> int:
     period = data["period"].key
     subs = notify.subs_for_users(s, [u.id for u in s.query(User).filter(User.role == "superadmin", User.active.is_(True))])
     n = 0
+    key = f"{period}:dispo:{data['risk']}"
+    if data["risk"] in ("dispo", "gesperrt") and key not in sent:  # je Stufe einmal im Finanzmonat
+        sent.add(key)
+        title, body = risk_text(data)
+        if subs:
+            notify.send_to(s, subs, {"title": title, "body": body, "url": "/admin/finanzen/budget", "tag": "dispo"}, "high")
+        n += 1
     for b in data["budgets"] + data["fixed"]:
         c = b["cat"]
         if not c.budget:
@@ -545,6 +609,19 @@ def budget_alerts(s: Session, today: Optional[date] = None) -> int:
     save_settings(s, {"fin_alerts_sent": ",".join(keep)})
     s.commit()
     return n
+
+
+def risk_text(d: dict) -> tuple[str, str]:
+    """Warnung zum voraussichtlich tiefsten Stand (Titel, Text)."""
+    when = f" am {d['low_day']:%d.%m.}" if d["low_day"] and d["low_day"] > d["as_of"] else ""
+    if d["risk"] == "gesperrt" and d["dispo"]:
+        return "Dispo reicht nicht", (f"Tiefster Stand{when}: {_eur(d['low'])}, der Rahmen endet bei {_eur(-d['dispo'])}. "
+                                      f"Es fehlen {_eur(-d['low'] - d['dispo'])}, sonst können Zahlungen platzen.")
+    if d["risk"] in ("dispo", "gesperrt"):
+        where = ("im Dispo", "in den Dispo") if d["dispo"] else ("im Minus", "ins Minus")
+        return (f"Hauptkonto ist {where[0]}" if d["overdraft"] else f"Hauptkonto rutscht {where[1]}",
+                f"Tiefster Stand{when}: {_eur(d['low'])}. Mit {_eur(-d['low'])} mehr bleibt das Konto im Plus.")
+    return "Hauptkonto wird knapp", f"Tiefster Stand{when}: {_eur(d['low'])}, der Puffer von {_eur(d['buffer'])} wird angegriffen."
 
 
 def _eur(x: float) -> str:
@@ -722,7 +799,7 @@ def finance_page(request: Request, show: str = "", s: Session = Depends(get_sess
     if show == "offen":  # frühere Adresse: Umsätze ohne Kategorie
         return _redirect(f"/admin/finanzen/konto/{data['iban']}?art=offen" if data["iban"] else "/admin/finanzen/umsaetze")
     due = round((data["low"] or 0) - (data["balance"] or 0) - data["pending_sum"], 2) if data["low"] is not None else 0.0
-    return _page(request, "finance.html", bank_refresh=refresh_info(s), d=data, due_before_low=due,
+    return _page(request, "finance.html", bank_refresh=refresh_info(s), d=data, due_before_low=due, risk=risk_text(data) if data["risk"] else None,
                  month=data["period"].query, colors=COLORS)
 
 
@@ -850,6 +927,24 @@ async def finance_categories(request: Request, s: Session = Depends(get_session)
     return _redirect("/admin/finanzen/lernen#kategorien", "Kategorien gespeichert")
 
 
+@router.post("/admin/finanzen/erwartet")
+async def expect_toggle(request: Request, s: Session = Depends(get_session)):
+    """Regelmäßige Zahlung aus der Vorschau nehmen oder wieder aufnehmen."""
+    form = await request.form()
+    key, hide = str(form.get("key", "")), not_expected(s)
+    if form.get("action") == "show":
+        hide.discard(key)
+        msg = "Wird wieder erwartet"
+    elif any(r["key"] == key for r in overview(s)["recurring"]):
+        hide.add(key)
+        msg = "Wird nicht mehr erwartet"
+    else:
+        msg = "Zahlung nicht gefunden"
+    save_settings(s, {"fin_not_expected": json.dumps(sorted(hide))})
+    s.commit()
+    return _redirect("/admin/finanzen/budget#erwartet", msg)
+
+
 @router.post("/admin/finanzen/budget/{cid}")
 async def finance_budget(request: Request, cid: int, s: Session = Depends(get_session)):
     """Limit einer Budget-Kategorie direkt setzen (leer oder 0 = kein Limit)."""
@@ -873,11 +968,9 @@ async def finance_settings(request: Request, s: Session = Depends(get_session)):
         return _redirect("/admin/finanzen/einstellungen", f"IBAN {iban} ist ungültig.")
     raw = str(form.get("fin_day", "25")).strip().rstrip(".")
     day = min(max(int(raw), 1), 31) if raw.isdigit() else 25
-    buffer = str(form.get("fin_buffer", "0")).replace(",", ".").strip()
-    try:
-        buffer = f"{max(float(buffer or 0), 0):.2f}"
-    except ValueError:
-        buffer = "0"
+    buffer = f"{parse_euro(form.get('fin_buffer', '0')):.2f}"
+    if "fin_dispo" in form:
+        save_settings(s, {"fin_dispo": f"{parse_euro(form.get('fin_dispo')):.2f}"})
     save_settings(s, {"fin_iban": iban, "fin_cycle": "gehalt" if form.get("fin_cycle") == "gehalt" else "monat",
                       "fin_day": str(day), "fin_buffer": buffer})
     s.commit()

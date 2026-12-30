@@ -10,8 +10,7 @@
 {% elif not d.count %}
 <div class="warn">Noch keine Umsätze des Hauptkontos. <a href="/admin/bank">Bank verbinden</a> oder <a href="/admin/finanzen/einstellungen#import">Kontoauszug einlesen</a></div>
 {% endif %}
-{% if d.room is not none and d.room < 0 %}<div class="warn">Mit den erwarteten Zahlungen rutscht {{ acct_name(d.iban, 'das Hauptkonto') }}
-voraussichtlich unter den Puffer. Ausgaben verschieben oder Geld <a href="/admin/finanzen/zahlung#uebertrag">umbuchen</a>.</div>{% endif %}
+{% if d.risk %}<div class="warn"><b>{{ risk[0] }}.</b> {{ risk[1] }} Ausgaben verschieben oder Geld <a href="/admin/finanzen/zahlung#uebertrag">umbuchen</a>.</div>{% endif %}
 
 <div class="f-dash">
   <section class="f-main">
@@ -42,14 +41,20 @@ voraussichtlich unter den Puffer. Ausgaben verschieben oder Geld <a href="/admin
     </div>
 
     <div class="card scroll" id="erwartet">
-      <h2>Noch erwartet bis {{ d.end.strftime('%d.%m.') }}</h2>
+      <h2 id="erwartet">Noch erwartet bis {{ d.end.strftime('%d.%m.') }}</h2>
       {% if d.expected %}<table>
         <tr><th>Tag</th><th>Empfänger / Auftraggeber</th><th>Kategorie</th><th class="r">Betrag</th></tr>
-        {% for e in d.expected %}<tr><td>{{ e.due.strftime('%d.%m.') }}</td><td>{{ e.name[:60] }}</td><td>{{ e.category.name if e.category else '–' }}</td>
+        {% for e in d.expected %}<tr><td>{{ e.due.strftime('%d.%m.') }}</td><td><details class="f-exp"><summary>{{ e.name[:60] }}</summary>
+          <p class="muted">Fortgeschrieben aus: {% for t in e.last %}{{ t.booking_date.strftime('%d.%m.%Y') }} {{ t.amount|eur }}{{ ', ' if not loop.last }}{% endfor %}</p>
+          <form method="post" action="/admin/finanzen/erwartet"><input type="hidden" name="key" value="{{ e.key }}"><button class="sec">Nicht mehr erwarten</button></form></details></td>
+          <td>{{ e.category.name if e.category else 'Umbuchung' if e.internal else '–' }}</td>
           <td class="r {{ 'pos' if e.amount > 0 }}">{{ '+' if e.amount > 0 }}{{ e.amount|eur }}</td></tr>{% endfor %}
       </table>
-      <p class="muted">Regelmäßige Zahlungen (mindestens 3 der letzten 4 Monate mit ähnlichem Betrag), die noch nicht gebucht sind.</p>
+      <p class="muted">Regelmäßige Zahlungen (mindestens 3 der letzten 4 Monate mit ähnlichem Betrag), die noch nicht gebucht sind. Zeile anklicken: worauf sie sich stützt.</p>
       {% else %}<p class="muted">Keine weiteren regelmäßigen Zahlungen erwartet.</p>{% endif %}
+      {% if d.hidden %}<details><summary>Nicht mehr erwartet ({{ d.hidden|length }})</summary>
+        {% for e in d.hidden %}<form method="post" action="/admin/finanzen/erwartet" class="f-kv"><input type="hidden" name="key" value="{{ e.key }}"><input type="hidden" name="action" value="show">
+          <span>{{ e.name[:60] }}, {{ e.amount|eur }}</span><button class="sec">Wieder erwarten</button></form>{% endfor %}</details>{% endif %}
     </div>
   </section>
 
@@ -68,6 +73,17 @@ voraussichtlich unter den Puffer. Ausgaben verschieben oder Geld <a href="/admin
       {% if d.per_day > 0 %}<p class="muted">Spielraum pro Tag: {{ d.per_day|eur }}, noch {{ d.days_left }} Tage.</p>{% endif %}
       {% endif %}
     </div>
+    {% if d.balance is not none %}
+    <div class="card" id="dispo">
+      <h2>Ohne Dispo auskommen</h2>
+      <div class="f-kv"><span>Dispo-Rahmen</span><b>{% if d.dispo %}{{ d.dispo|eur }}{% elif not fin_bank %}<a href="/admin/finanzen/einstellungen">hinterlegen</a>{% else %}–{% endif %}</b></div>
+      <div class="f-kv"><span>derzeit genutzt</span><b class="{{ 'neg' if d.overdraft }}">{{ d.overdraft|eur }}</b></div>
+      <div class="f-kv"><span>tiefster Stand voraussichtlich{% if d.low_day %} {{ d.low_day.strftime('%d.%m.') }}{% endif %}</span><b class="{{ 'neg' if d.low < 0 }}">{{ d.low|eur }}</b></div>
+      {% if d.dispo_months %}<table class="f-dispo"><tr><th>Monat</th><th class="r">Tiefster Stand</th><th class="r">Tage unter 0</th></tr>
+        {% for m in d.dispo_months %}<tr><td>{{ m.period.label[:3] }} {{ m.period.label[-2:] }}</td><td class="r {{ 'neg' if m.low < 0 }}">{{ m.low|eur }}</td><td class="r">{{ m.days }}</td></tr>{% endfor %}</table>{% endif %}
+      <p class="muted">Aus den gespeicherten Umsätzen zurückgerechnet. Der Dispo zählt nie als verfügbares Geld.</p>
+    </div>
+    {% endif %}
     <div class="card">
       <h2>Zeitraum bisher</h2>
       <div class="f-kv"><span>Eingänge</span><b class="pos">{{ d.income|eur }}</b></div>

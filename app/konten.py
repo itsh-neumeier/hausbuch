@@ -483,9 +483,10 @@ def todos(s: Session, d: dict, res: list, exports: list) -> list[dict]:
         elif a.accounts and (a.last_sync is None or (datetime.now() - a.last_sync).days >= 2):
             add("mittel", f"{a.name}: Umsätze nicht aktuell",
                 f"letzter Abruf {a.last_sync:%d.%m.%Y}" if a.last_sync else "noch nie abgerufen", "/admin/bank")
-    if d["room"] is not None and d["room"] < 0:
-        add("hoch", "Hauptkonto wird knapp", f"es fehlen voraussichtlich {eur(d['room'])} bis {d['end']:%d.%m.}",
-            "/admin/finanzen/budget")
+    if d["risk"]:
+        from .finance import risk_text
+
+        add("mittel" if d["risk"] == "puffer" else "hoch", *risk_text(d), "/admin/finanzen/budget")
     if unclear := [e for e in exports if e["info"]["unclear"]]:
         add("hoch", "Umbuchung unklar", f"{eur(sum(e['info']['unclear_sum'] for e in unclear))} im Online-Banking prüfen",
             "/admin/finanzen/zahlung#auftraege")

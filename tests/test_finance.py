@@ -4,7 +4,7 @@ from datetime import date
 from fastapi.testclient import TestClient
 
 from app import finance
-from app.db import Building, FinCategory, FinTxn, SessionLocal, save_settings
+from app.db import Building, FinCategory, FinTxn, SessionLocal, get_settings, save_settings
 from app.main import app
 from tests.test_reserves import GIRO, RESERVE, camt
 
@@ -412,3 +412,80 @@ def test_overview_todos():
         page = c.get("/admin/finanzen").text
         assert "Musterbank: Abruf fehlgeschlagen" in page and "PIN gesperrt" in page
         assert c.get("/admin/finanzen/freigabe", follow_redirects=False).headers["location"].startswith("/admin/finanzen?msg=")
+
+
+def test_expected_transfer_shows_account_and_can_be_dismissed():
+    from app import konten
+    from app.db import BankAccess
+
+    save = "DE75512108001245126199"
+    with TestClient(app) as c:
+        with SessionLocal() as s:
+            s.query(FinTxn).delete()
+            b = s.query(Building).first()
+            b.account_name, b.account_iban, b.reserve_iban = "Max Beispiel", GIRO, RESERVE
+            s.add(BankAccess(name="Bank", accounts=[{"iban": GIRO, "alias": "Haushalt"}, {"iban": save, "alias": "Tagesgeld"}]))
+            save_settings(s, {"fin_cycle": "monat", "fin_iban": GIRO})
+            for m in (8, 9, 10):
+                s.add(FinTxn(account_iban=GIRO, booking_date=date(2026, m, 18), amount=-1000.0, name="Max Beispiel", iban=save, digest=f"u{m}"))
+                s.add(FinTxn(account_iban=GIRO, booking_date=date(2026, m, 20), amount=-20.0, name="Verein", purpose="BEITRAG", digest=f"v{m}"))
+            s.commit()
+            konten.invalidate()
+            exp = lambda d: {e["name"]: e["amount"] for e in d["expected"]}  # noqa: E731
+            d = finance.overview(s, date(2026, 11, 12))
+            assert exp(d) == {"Umbuchung auf Tagesgeld": -1000.0, "Verein": -20.0}
+            e = next(x for x in d["expected"] if x["amount"] == -1000)
+            assert [t.booking_date.month for t in e["last"]] == [10, 9, 8]
+            save_settings(s, {"fin_not_expected": finance.json.dumps([e["key"]])})
+            s.commit()
+            d = finance.overview(s, date(2026, 11, 12))
+            assert exp(d) == {"Verein": -20.0} and [h["key"] for h in d["hidden"]] == [e["key"]] and d["exp_out"] == -20
+        assert "wieder erwartet" in c.post("/admin/finanzen/erwartet", data={"key": e["key"], "action": "show"}).text
+        with SessionLocal() as s:
+            assert finance.not_expected(s) == set()
+        assert "nicht gefunden" in c.post("/admin/finanzen/erwartet", data={"key": "quatsch"}).text
+
+
+def test_parse_euro():
+    for text, want in (("1.000", 1000), ("-1000", 1000), ("1.000,50 €", 1000.5), ("100", 100), ("99,9", 99.9), ("12.5", 12.5), ("", 0), ("abc", 0), (None, 0)):
+        assert finance.parse_euro(text) == want, text
+
+
+def test_dispo_is_a_warning_not_available_money(monkeypatch):
+    from app import notify
+    from app.db import FinBalance
+
+    today = date(2026, 11, 12)
+    with TestClient(app) as c:
+        def setup(balance, dispo):
+            with SessionLocal() as s:
+                for m in (FinTxn, FinBalance):
+                    s.query(m).delete()
+                s.query(Building).first().account_iban = GIRO
+                save_settings(s, {"fin_cycle": "monat", "fin_iban": GIRO, "fin_buffer": "100", "fin_alerts_sent": "", "fin_dispo": dispo})
+                for m in (8, 9, 10):  # Miete am 20. steht im November noch aus
+                    s.add(FinTxn(account_iban=GIRO, booking_date=date(2026, m, 20), amount=-500.0, name="Vermieter", purpose="WOHNEN", digest=f"m{m}"))
+                s.add(FinTxn(account_iban=GIRO, booking_date=date(2026, 10, 25), amount=600.0, name="Arbeitgeber", purpose="X", digest="g"))
+                s.add(FinBalance(account_iban=GIRO, day=today, amount=balance))
+                s.commit()
+                return finance.overview(s, today)
+
+        for balance, dispo, risk, title in ((700, "1000", "", ""), (550, "1000", "puffer", "wird knapp"), (300, "1000", "dispo", "rutscht in den Dispo"),
+                                            (-100, "1000", "dispo", "ist im Dispo"), (-600, "1000", "gesperrt", "Dispo reicht nicht"),
+                                            (300, "0", "gesperrt", "rutscht ins Minus"), (-1, "0", "gesperrt", "ist im Minus")):
+            d = setup(balance, dispo)
+            assert (d["risk"], d["low"], d["room"]) == (risk, balance - 500, balance - 600), balance  # Dispo vergrößert den Spielraum nie
+            assert not risk or title in " ".join(finance.risk_text(d)), (balance, finance.risk_text(d))
+        d = setup(300, "1000")
+        assert [(m["period"].key, m["low"], m["days"]) for m in d["dispo_months"]] == [("2026-11", 300, 0), ("2026-10", -300, 5), ("2026-09", 200, 0), ("2026-08", 700, 0)]
+        sent = []
+        monkeypatch.setattr(notify, "subs_for_users", lambda *a: ["x"])
+        monkeypatch.setattr(notify, "send_to", lambda s, subs, msg, *a: sent.append(msg["title"]) or (1, []))
+        with SessionLocal() as s:
+            assert finance.budget_alerts(s, today) == 1 and finance.budget_alerts(s, today) == 0  # je Stufe einmal
+        assert sent == ["Hauptkonto rutscht in den Dispo"]
+        c.post("/admin/finanzen/settings", data={"fin_cycle": "monat", "fin_day": "25", "fin_buffer": "1.000,00", "fin_dispo": "1.500"})
+        with SessionLocal() as s:
+            assert (get_settings(s)["fin_buffer"], get_settings(s)["fin_dispo"]) == ("1000.00", "1500.00")
+        page = c.get("/admin/finanzen/budget").text
+        assert "Ohne Dispo auskommen" in page and "1.500,00 €" in page and 'value="1500.00"' in c.get("/admin/finanzen/einstellungen").text

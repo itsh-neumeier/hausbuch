@@ -741,6 +741,8 @@ SETTING_DEFAULTS = {
     "fin_cycle": "gehalt",  # gehalt (von Gehalt zu Gehalt) | monat (Kalendermonat)
     "fin_day": "25",  # Gehaltstag: kommt das Gehalt wegen Wochenende/Feiertag früher, beginnt der Monat mit dem Eingang
     "fin_buffer": "100",  # Sicherheitspuffer in €
+    "fin_dispo": "0",  # eingeräumter Dispo des Hauptkontos in € (nur für Warnungen, zählt nie als verfügbar)
+    "fin_not_expected": "[]",  # ausgeblendete regelmäßige Zahlungen (Schlüssel, JSON)
     "fin_seeded": "",
     "fin_alerts_sent": "",  # bereits gemeldete Budget-Warnungen (JJJJ-MM:Kategorie:Stufe, kommagetrennt)
     "tenant_app_name": "Mein Zuhause",  # Name der App für Mieter  # beim Abschließen im Mieterportal veröffentlichen

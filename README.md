@@ -405,6 +405,9 @@ Grundlage ist der Kontoauszug des Hauptkontos (CAMT/CSV). Derselbe Upload füllt
 - **Spielraum:** der tiefste voraussichtliche Kontostand bis Periodenende minus Puffer. Er ergibt sich aus Kontostand
   plus erwarteten Eingängen minus erwarteten Fixkosten, tagesgenau gerechnet. Angezeigt werden auch der Betrag
   pro Tag und „frei nach Budgets“.
+- **Dispo-Rahmen** (Einstellungen → Planung): zählt nie als verfügbares Geld. Er stuft die Warnungen ab (Puffer angegriffen, Konto
+  rutscht in den Dispo, Dispo reicht nicht) samt Push. Die Budget-Seite zeigt je Monat den tiefsten Stand und die Tage im Minus.
+- Regelmäßige Zahlungen, die keine sind (z. B. einzelne Ausgleiche), lassen sich in der Vorschau ausblenden.
 - **Budgets je Kategorie** (Lebensmittel, Drogerie, Tanken …) mit Fortschrittsbalken. Als Vorschlag dient der
   Durchschnitt der letzten 3 Monate.
 - **Wiederkehrende Einnahmen und Fixkosten** (Gehalt, Kredit, Versicherungen, Daueraufträge) werden erkannt:
