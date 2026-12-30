@@ -48,6 +48,7 @@
         <button>Speichern</button>
       </form>
       {% endif %}
+      {% if r.fin and not r.fin.pending and not r.internal %}<form method="post" action="/admin/finanzen/erwartet"><input type="hidden" name="txn" value="{{ r.fin.id }}"><input type="hidden" name="back" value="{{ here }}"><button class="sec">Jeden Monat erwarten</button></form>{% endif %}
       {% if r.gegen and not r.gegen.pending %}<a class="btn sec" href="/admin/finanzen/gegenrechnen/{{ r.gegen.id }}?back={{ here|urlencode }}">{{ 'Gegenrechnung ändern' if r.off else 'Gegenrechnen' }}</a>{% endif %}
       {% if r.other_iban and not r.internal %}<a class="btn sec" href="/admin/finanzen/zahlung?{{ {'von': r.iban, 'name': t.name, 'iban': r.other_iban, 'betrag': '%.2f'|format(t.amount|abs)|replace('.', ','), 'zweck': t.purpose[:140] if t.amount < 0 else ''}|urlencode }}#ueberweisung">{{ 'Erneut überweisen' if t.amount < 0 else 'Zurücküberweisen' }}</a>{% endif %}
     </div>

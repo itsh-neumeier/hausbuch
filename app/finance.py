@@ -374,30 +374,52 @@ def _key(t: FinTxn) -> str:
     return (sepa.normalize_iban(t.iban) or norm(t.name).strip() or norm(t.purpose)[:30]) + ("+" if t.amount > 0 else "-")
 
 
-def recurring(txns: list, matcher: Matcher, start: date) -> list[dict]:
-    """Wiederkehrende Fixkosten/Einnahmen aus den 4 Monaten vor Periodenbeginn (mind. 3 Monate, ±20 % Betrag)."""
+def _close(items: list, ref: float, tol: float) -> list:
+    return [x for x in items if ref and abs(abs(x[0].amount) - abs(ref)) <= tol * abs(ref)]
+
+
+def _months(items: list) -> int:
+    return len({t.booking_date.strftime("%Y-%m") for t, _ in items})
+
+
+def recurring(txns: list, matcher: Matcher, start: date, manual: Optional[dict] = None) -> list[dict]:
+    """Wiederkehrende Fixkosten/Einnahmen aus den 4 Monaten vor Periodenbeginn (mind. 3 Monate, ±20 % Betrag).
+
+    Einnahmen: derselbe Absender zählt auch mit wechselnder oder fehlender IBAN zusammen, und nach einer Änderung gilt der
+    neue Betrag, sobald er zweimal kam. ``manual`` = von Hand als monatlich markiert (Schlüssel → Betrag)."""
+    manual = manual or {}
     window_start = _add_months(start.replace(day=1), -4)
-    groups = defaultdict(list)
-    for t in txns:
-        if not t.booking_date or not (window_start <= t.booking_date < start):
-            continue
-        c = matcher.category(t)
-        if c is not None and c.kind in ("variabel", "ignorieren"):
+    groups, senders = defaultdict(list), {}
+    for t in sorted((t for t in txns if t.booking_date and window_start <= t.booking_date < start), key=lambda t: t.booking_date):
+        c, key = matcher.category(t), _key(t)
+        if c is not None and key not in manual and (c.kind == "ignorieren" or (c.kind == "variabel" and t.amount < 0)):
             continue  # variable Ausgaben laufen über Budgets
-        groups[_key(t)].append((t, c))
+        if t.amount > 0 and t.name.strip() and not payee.service(t) and not matcher.internal(t):
+            key = senders.setdefault(norm(t.name).strip(), key)
+        groups[key].append((t, c))
     out = []
-    for key, items in groups.items():
-        med = median(abs(t.amount) for t, _ in items)
-        similar = [(t, c) for t, c in items if med and abs(abs(t.amount) - med) <= 0.2 * med]
-        months = {t.booking_date.strftime("%Y-%m") for t, _ in similar}
-        if len(months) < 3:
-            continue
-        last3 = sorted(similar, key=lambda x: x[0].booking_date)[-3:]
+    for items in groups.values():
+        keys = {_key(t) for t, _ in items}
+        last, c = items[-1]
+        income = last.amount > 0
+        similar = _close(items, median(abs(t.amount) for t, _ in items), 0.05 if income and c is not None and c.kind == "variabel" else 0.2)
+        by_hand = False
+        if _months(similar) < 3:
+            newest = _close(items, last.amount, 0.05)
+            if income and c is not None and _months(items) >= 3 and _months(newest) >= 2:
+                similar = newest
+            elif mark := next((manual[k] for k in keys if k in manual), None):
+                similar, by_hand = _close(items, mark, 0.2) or items[-1:], True
+                if (start - similar[-1][0].booking_date).days > 62:
+                    continue  # kommt nicht mehr
+            else:
+                continue
+        last3 = similar[-3:]
         amount = round(median(t.amount for t, _ in last3), 2)
         c = last3[-1][1]
-        out.append({"key": key, "name": payee.label(last3[-1][0], 40), "amount": amount,
+        out.append({"key": _key(last3[-1][0]), "keys": keys, "manual": by_hand, "name": payee.label(last3[-1][0], 40), "amount": amount,
                     "day": int(median(t.booking_date.day for t, _ in similar)), "category": c, "last": [t for t, _ in reversed(last3)],
-                    "kind": c.kind if c else ("einnahme" if amount > 0 else "fix"), "months": len(months)})
+                    "kind": c.kind if c else ("einnahme" if amount > 0 else "fix"), "months": _months(similar)})
     return sorted(out, key=lambda r: r["amount"])
 
 
@@ -407,6 +429,14 @@ def not_expected(s: Session) -> set:
         return set(json.loads(get_settings(s).get("fin_not_expected") or "[]"))
     except ValueError:
         return set()
+
+
+def marked(s: Session) -> dict:
+    """Von Hand als monatlich markierte Zahlungen: Schlüssel → Betrag."""
+    try:
+        return dict(json.loads(get_settings(s).get("fin_expected") or "{}"))
+    except ValueError:
+        return {}
 
 
 def _due(day: int, start: date, end: date) -> Optional[date]:
@@ -503,7 +533,7 @@ def overview(s: Session, today: Optional[date] = None) -> dict:
                         "pct": min(100, round(used / c.budget * 100)) if c.budget else 0})
 
     # erwartete Eingänge/Fixkosten bis Periodenende (ab Stand des Kontoauszugs)
-    rec = recurring(txns, matcher, start)
+    rec = recurring(txns, matcher, start, marked(s))
     done_keys = {_key(t) for t in txns if t.booking_date and start <= t.booking_date <= as_of} | \
         {_key(t) for t in pending}  # vorgemerkt = schon unterwegs
     from .konten import names, own_ibans
@@ -515,10 +545,10 @@ def overview(s: Session, today: Optional[date] = None) -> dict:
         if other and other in own:  # der eigene Name als Empfänger sagt nichts, das Zielkonto schon
             r["internal"] = True
             r["name"] = f"Umbuchung {'auf' if r['amount'] < 0 else 'von'} {acct.get(other) or 'eigenes Konto …' + other[-4:]}"
-        if r["key"] in hide:
+        if r["keys"] & hide:
             hidden.append(r)
             continue
-        if r["key"] in done_keys:
+        if r["keys"] & done_keys:
             continue
         due = _due(r["day"], start, end)
         if due is None:
@@ -929,19 +959,37 @@ async def finance_categories(request: Request, s: Session = Depends(get_session)
 
 @router.post("/admin/finanzen/erwartet")
 async def expect_toggle(request: Request, s: Session = Depends(get_session)):
-    """Regelmäßige Zahlung aus der Vorschau nehmen oder wieder aufnehmen."""
+    """Regelmäßige Zahlung aus der Vorschau nehmen, wieder aufnehmen oder einen Umsatz als monatlich markieren."""
     form = await request.form()
-    key, hide = str(form.get("key", "")), not_expected(s)
-    if form.get("action") == "show":
-        hide.discard(key)
+    key, hide, hand = str(form.get("key", "")), not_expected(s), marked(s)
+    t = s.get(FinTxn, int(form["txn"])) if str(form.get("txn", "")).isdigit() else None
+    if t is not None:
+        key = _key(t)
+    row = next((r for r in overview(s)["recurring"] if key in r["keys"]), None)
+    same = row["keys"] if row else {key}
+    if t is not None:
+        hide -= same
+        if row is None:
+            hand[key] = t.amount
+    elif form.get("action") == "show":
+        hide -= same
         msg = "Wird wieder erwartet"
-    elif any(r["key"] == key for r in overview(s)["recurring"]):
+    elif row and row["manual"]:
+        hand = {k: v for k, v in hand.items() if k not in same}
+        msg = "Wird nicht mehr erwartet. Wieder einschalten: Umsatz öffnen, „Jeden Monat erwarten“"
+    elif row:
         hide.add(key)
         msg = "Wird nicht mehr erwartet"
     else:
         msg = "Zahlung nicht gefunden"
-    save_settings(s, {"fin_not_expected": json.dumps(sorted(hide))})
+    save_settings(s, {"fin_not_expected": json.dumps(sorted(hide)), "fin_expected": json.dumps(hand)})
     s.commit()
+    if t is not None:
+        e = next((e for e in overview(s)["expected"] if key in e["keys"]), None)
+        msg = f"Wird jeden Monat erwartet, als nächstes am {e['due']:%d.%m.} mit {_eur(e['amount'])}" if e else \
+            "Wird jeden Monat erwartet, in diesem Finanzmonat ist keine weitere Zahlung offen"
+        back = str(form.get("back", ""))
+        return _redirect(back if back.startswith("/admin/finanzen") and "//" not in back else "/admin/finanzen/budget#erwartet", msg)
     return _redirect("/admin/finanzen/budget#erwartet", msg)
 
 

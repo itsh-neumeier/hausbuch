@@ -801,6 +801,7 @@ SETTING_DEFAULTS = {
     "fin_logo_ai_day": "",
     "fin_logo_msg": "",
     "fin_dispo": "0",  # eingeräumter Dispo des Hauptkontos in € (nur für Warnungen, zählt nie als verfügbar)
+    "fin_expected": "{}",  # von Hand als monatlich markierte Zahlungen: Schlüssel → Betrag (JSON)
     "fin_not_expected": "[]",  # ausgeblendete regelmäßige Zahlungen (Schlüssel, JSON)
     "fin_seeded": "",
     "fin_alerts_sent": "",  # bereits gemeldete Budget-Warnungen (JJJJ-MM:Kategorie:Stufe, kommagetrennt)

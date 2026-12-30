@@ -153,6 +153,8 @@ def budget_state(s: Session) -> dict:
     d = finance.overview(s)
     return {"dispo_hinterlegt": d["dispo"] > 0, "warnstufe": d["risk"] or "keine", "im_dispo": d["overdraft"] > 0,
             "erwartete_zahlungen": len(d["expected"]), "ausgeblendet": len(d["hidden"]),
+            "erwartete_einnahmen": [{"tag": f"{e['due']:%d.%m.}", "kategorie": e["category"].name if e["category"] else "", "von_hand": e["manual"]}
+                                    for e in d["expected"] if e["amount"] > 0],
             "monate_mit_minus": sum(m["days"] > 0 for m in d["dispo_months"]), "monate_im_verlauf": len(d["dispo_months"])}
 
 

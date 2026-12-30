@@ -49,7 +49,7 @@
           <td class="f-kat">{{ e.category.name if e.category else 'Umbuchung' if e.internal else '–' }}</td>
           <td class="r {{ 'pos' if e.amount > 0 }}">{{ '+' if e.amount > 0 }}{{ e.amount|eur }}<form method="post" action="/admin/finanzen/erwartet" class="f-hide"><input type="hidden" name="key" value="{{ e.key }}"><button class="sec small" title="Nicht mehr erwarten" aria-label="{{ e.name[:60] }} nicht mehr erwarten">Ausblenden</button></form></td></tr>{% endfor %}
       </table>
-      <p class="muted">Regelmäßige Zahlungen (mindestens 3 der letzten 4 Monate mit ähnlichem Betrag), die noch nicht gebucht sind. Zeile anklicken: worauf sie sich stützt. „Ausblenden“ nimmt eine Zahlung aus Vorschau und Spielraum.</p>
+      <p class="muted">Regelmäßige Zahlungen (mindestens 3 der letzten 4 Monate mit ähnlichem Betrag), die noch nicht gebucht sind. Zeile anklicken: worauf sie sich stützt. „Ausblenden“ nimmt eine Zahlung aus Vorschau und Spielraum. Fehlt eine: unter <a href="/admin/finanzen/umsaetze">Umsätze</a> die letzte Buchung öffnen und „Jeden Monat erwarten“ anklicken.</p>
       {% else %}<p class="muted">Keine weiteren regelmäßigen Zahlungen erwartet.</p>{% endif %}
       {% if d.hidden %}<details><summary>Nicht mehr erwartet ({{ d.hidden|length }})</summary>
         {% for e in d.hidden %}<form method="post" action="/admin/finanzen/erwartet" class="f-kv"><input type="hidden" name="key" value="{{ e.key }}"><input type="hidden" name="action" value="show">
