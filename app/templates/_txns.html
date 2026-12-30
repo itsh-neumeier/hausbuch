@@ -3,6 +3,10 @@
 {% for day, rows in groups %}
 <div class="tx-day">{{ day }}</div>
 {% for r in rows %}{% set t = r.t %}
+{% if r.bundle %}<details class="tx-bundle"{% if r.bundle.open %} open{% endif %}><summary>
+    <span class="tx-ic">{{ icon('swap', 18) }}</span>
+    <span class="tx-main"><b>{{ r.title }}</b><span class="tx-sub"><span class="tx-n">{{ r.bundle.n }} Umbuchungen</span><span>{{ r.account }}</span>{% if r.bundle.notes %}<span>{{ icon('note', 14) }} {{ r.bundle.notes }}</span>{% endif %}</span></span>
+    <span class="tx-amt{{ ' plus' if r.bundle.sum > 0 }}">{{ '+' if r.bundle.sum > 0 }}{{ r.bundle.sum|eur }}</span></summary><div>{% endif %}
 <details class="tx" id="t{{ t.id }}">
   <summary>
     {% set lg = '' if r.internal else logo(r.title) or logo(t|payee) %}
@@ -12,7 +16,7 @@
       <span class="tx-sub">{% if not single %}<span>{{ r.account }}</span>{% endif %}
         {% if r.card %}<span class="tx-card">{{ ('Karte ' ~ r.mandate.name if r.mandate.name else r.mandate.card) if r.mandate and r.mandate.card else 'Karte' }}</span>{% endif %}
         {% if r.internal %}<span>Umbuchung</span>{% endif %}{% if r.show_cat %}<span class="tx-cat"><i style="background:{{ r.cat.color }}"></i>{{ r.cat.name }}</span>{% elif r.internal %}{% elif r.sugg %}<span class="tx-hint">Vorschlag: {{ r.sugg[0].name }}</span>{% elif r.fin and not r.done %}<span class="tx-hint">ohne Kategorie</span>{% endif %}
-        {% if t.purpose and t.purpose != r.title %}<span class="tx-purpose">{{ t.purpose[:90] }}</span>{% endif %}</span>
+        {% if t.purpose and t.purpose != r.title %}<span class="tx-purpose">{{ t.purpose[:90] }}</span>{% elif r.bundled %}<span class="tx-purpose">{{ t.purpose or 'ohne Verwendungszweck' }}</span>{% endif %}</span>
       {% if r.note %}<span class="tx-note">{{ icon('note', 16) }}<span>{{ r.note.text }}</span></span>{% endif %}</span>
     <span class="tx-amt{{ ' plus' if t.amount > 0 }}">{{ '+' if t.amount > 0 }}{{ t.amount|eur }}{% if r.off %}<small>{{ 'gegengerechnet' if r.done else (r.off|abs)|eur ~ ' gegengerechnet' if r.internal else 'zählt ' ~ (t.amount + r.off)|eur }}</small>{% endif %}</span>
   </summary>
@@ -49,5 +53,6 @@
     </div>
   </div>
 </details>
+{% if r.bundle_end %}</div></details>{% endif %}
 {% endfor %}{% endfor %}
 <template id="cat-options"><option value="">– keine –</option>{% for c in cats or [] %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</template>

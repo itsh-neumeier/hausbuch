@@ -201,3 +201,43 @@ def test_multi_filter():
                 s.query(Building).first().reserve_iban = old
                 s.commit()
             konten.invalidate()
+
+
+def test_own_transfers_of_a_day_are_bundled():
+    save = "DE75512108001245126199"
+    with TestClient(app) as c:
+        _load([])
+        d = date.fromisoformat(DAY)
+        with SessionLocal() as s:
+            b = s.query(Building).first()
+            old, b.reserve_iban = b.reserve_iban, save
+            T = bankimport.Txn
+            konten.store(s, [T(GIRO, d, -115.0, "RUECKLAGE VERSICHERUNG", "Max", iban=save), T(GIRO, d, -2.0, "Kaffee", "Laden"), T(GIRO, d, -7.0, "RUECKLAGE GRUNDSTEUER", "Max", iban=save),
+                             T(GIRO, d, -9.5, "RUECKLAGE KAMIN", "Max", iban=save), T(GIRO, d, 50.0, "ZURUECK", "Max", iban=save),
+                             T(GIRO, d - timedelta(days=1), -3.0, "A", "Max", iban=save), T(GIRO, d - timedelta(days=1), -4.0, "B", "Max", iban=save)])
+            konten.invalidate()
+            s.commit()
+            rows = konten.txn_rows(s)
+            groups = konten.by_day(rows)
+            assert [len(x) for _, x in groups] == [5, 2] and sum("bundle" in r for _, x in groups for r in x) == 1  # zwei am Vortag bleiben einzeln
+            i = next(i for i, r in enumerate(groups[0][1]) if "bundle" in r)
+            part = groups[0][1][i:i + 3]
+            assert part[0]["bundle"]["sum"] == -131.5 and part[0]["bundle"]["n"] == 3 and part[2]["bundle_end"] and all(r["internal"] for r in part)
+            assert [len(x) for _, x in konten.first_lines(groups, 3)] == [5] and [len(x) for _, x in konten.first_lines(groups, 4)] == [5, 1]
+            assert konten.whole_days(rows, 1) == 5 and konten.whole_days(rows, 5) == 5 and konten.whole_days(rows, 6) == 7 and konten.whole_days([], 150) == 0
+            tid = part[1]["t"].id
+        try:
+            page = c.get(f"/admin/finanzen/konto/{GIRO}").text
+            assert page.count('<details class="tx-bundle">') == 1 and "3 Umbuchungen" in page and "-131,50 €" in page and page.count('<details class="tx"') == 7
+            assert page.count("<details") == page.count("</details>")
+            assert '<details class="tx-bundle" open>' in c.get(f"/admin/finanzen/konto/{GIRO}?q=ruecklage").text
+            c.post(f"/admin/finanzen/kommentar/{tid}", data={"text": "wichtig", "row": str(tid), "back": "/admin/finanzen/umsaetze"})
+            assert "tx-bundle" not in c.get("/admin/finanzen/kommentare").text and "3 Umbuchungen" in c.get("/admin/finanzen").text
+        finally:
+            with SessionLocal() as s:
+                from app.db import TxnNote
+
+                s.query(TxnNote).delete()
+                s.query(Building).first().reserve_iban = old
+                s.commit()
+            konten.invalidate()

@@ -373,14 +373,62 @@ def txn_rows(s: Session, iban: str = "", start: Optional[date] = None, end: Opti
     return out
 
 
-def by_day(rows: list[dict]) -> list[tuple[str, list]]:
+BUNDLE = 3  # ab so vielen gleichartigen Umbuchungen eines Tages steht nur eine aufklappbare Zeile da
+
+
+def by_day(rows: list[dict], bundle: bool = True, unfold: bool = False) -> list[tuple[str, list]]:
+    """Umsätze je Tag. Umbuchungen desselben Tages zwischen denselben Konten (z. B. die Zuführungen in die Töpfe) stehen
+    beieinander: die erste trägt ``bundle`` (Anzahl, Summe), die letzte ``bundle_end``."""
     groups: list[tuple[str, list]] = []
     for r in rows:
         k = "Vorgemerkt" if r["t"].pending else day_label(r["t"].booking_date)
         if not groups or groups[-1][0] != k:
             groups.append((k, []))
         groups[-1][1].append(r)
-    return groups
+    if not bundle:
+        return groups
+    out = []
+    for day, items in groups:
+        same: dict = {}
+        for i, r in enumerate(items):
+            key = (r["iban"], r["other_iban"], r["t"].amount > 0) if r["internal"] else i
+            same.setdefault(key, []).append(r)
+        for part in same.values():
+            if len(part) >= BUNDLE:
+                part[0]["bundle"] = {"n": len(part), "sum": round(sum(r["t"].amount for r in part), 2), "open": unfold,
+                                     "notes": sum(bool(r["note"]) for r in part)}
+                part[-1]["bundle_end"] = True
+                for r in part:
+                    r["bundled"] = True
+        out.append((day, [r for part in same.values() for r in part]))
+    return out
+
+
+def first_lines(groups: list[tuple[str, list]], n: int) -> list[tuple[str, list]]:
+    """Die ersten ``n`` sichtbaren Zeilen; ein Bündel zählt als eine und bleibt vollständig."""
+    out, inside = [], False
+    for day, items in groups:
+        keep = []
+        for r in items:
+            if not inside:
+                if n == 0:
+                    break
+                n -= 1
+            inside = (inside or "bundle" in r) and "bundle_end" not in r
+            keep.append(r)
+        if keep:
+            out.append((day, keep))
+        if n == 0:
+            break
+    return out
+
+
+def whole_days(rows: list[dict], n: int) -> int:
+    """Seitenende auf das Tagesende schieben, damit kein Bündel mit halber Summe stehen bleibt."""
+    day = lambda r: None if r["t"].pending else r["t"].booking_date  # noqa: E731
+    while 0 < n < len(rows) and day(rows[n]) == day(rows[n - 1]):
+        n += 1
+    return min(n, len(rows))
 
 
 def sums(rows: list[dict], single: bool) -> dict:
@@ -452,6 +500,7 @@ def _txn_page(request: Request, s: Session, iban: str, f: Filters, n: int):
     f.kat = [k for k in f.kat if k in matcher.by_id]
     rows = f.rows(s, iban, matcher)
     n = max(PAGE, min(n, 5000))
+    cut = whole_days(rows, n)
     params = {k: v for k, v in f.params().items() if v}
     enc = lambda p: urlencode({k: v for k, v in p.items() if v}, doseq=True)  # noqa: E731
     base = f"/admin/finanzen/konto/{iban}" if iban else "/admin/finanzen/umsaetze"
@@ -468,8 +517,8 @@ def _txn_page(request: Request, s: Session, iban: str, f: Filters, n: int):
                       "href": link(von="", bis="")})
     chips += [{"text": MARKS[k], "href": without("nur", k)} for k in f.nur]
     total = s.query(AccountTxn.id).filter(*([AccountTxn.account_iban == iban] if iban else [])).first() is not None
-    return _page(request, "umsaetze.html", acct=acct, accs=accs, groups=by_day(rows[:n]), sums=sums(rows, bool(iban)),
-                 shown=min(n, len(rows)), q=f.q, tage=f.tage, rng=rng, f=f, fp_=f.params(), chips=chips, no_moves=["ec", *(k for k in PAY_TYPES if k != "umbuchung")], pay_types=PAY_TYPES, marks=MARKS, cards=cards, art=f.art,
+    return _page(request, "umsaetze.html", acct=acct, accs=accs, groups=by_day(rows[:cut], unfold=bool(f.q.strip())), sums=sums(rows, bool(iban)),
+                 shown=cut, q=f.q, tage=f.tage, rng=rng, f=f, fp_=f.params(), chips=chips, no_moves=["ec", *(k for k in PAY_TYPES if k != "umbuchung")], pay_types=PAY_TYPES, marks=MARKS, cards=cards, art=f.art,
                  total=total, link=link, keep=enc(params),
                  base=base, months=month_options(s, iban), cats=matcher.cats, fmt_iban=sepa.format_iban, more=n + PAGE,
                  query=enc({**params, "konto": iban}), bank_refresh=refresh_info(s), here=link())
@@ -641,9 +690,9 @@ def home(request: Request, s: Session = Depends(get_session)):
 
     x = summary(s)
     grouped, assets, loans, d, res, exports = (x[k] for k in ("grouped", "assets", "loans", "d", "res", "exports"))
-    latest = txn_rows(s, "", date.today() - timedelta(days=45), None, matcher=d["matcher"])[:8]
+    latest = txn_rows(s, "", date.today() - timedelta(days=45), None, matcher=d["matcher"])
     return _page(request, "finance_home.html", grouped=grouped, assets=assets, loans=loans, net=round(assets + loans, 2),
-                 groups=by_day(latest), d=d, res=res, todos=todos(s, d, res, exports), fmt_iban=sepa.format_iban,
+                 groups=first_lines(by_day(latest), 8), d=d, res=res, todos=todos(s, d, res, exports), fmt_iban=sepa.format_iban,
                  budgets=sorted([b for b in d["budgets"] if b["cat"].budget], key=lambda b: -(b["used"] / b["cat"].budget))[:5],
                  cats=d["matcher"].cats, here="/admin/finanzen", bank_refresh=banking.refresh_info(s),
                  has_access=s.query(BankAccess).first() is not None)

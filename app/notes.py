@@ -106,5 +106,5 @@ def notes_page(request: Request, q: str = "", s: Session = Depends(get_session))
     needle = " ".join(q.split()).lower()
     lost = [n for n in s.query(TxnNote).filter(TxnNote.txn_id.is_(None)).order_by(TxnNote.booking_date.desc(), TxnNote.id.desc())
             if needle in f"{n.text} {n.title}".lower()]
-    return _page(request, "kommentare.html", groups=konten.by_day(rows), n=len(rows), lost=lost, q=q, any=bool(ids) or bool(lost), cats=matcher.cats,
+    return _page(request, "kommentare.html", groups=konten.by_day(rows, bundle=False), n=len(rows), lost=lost, q=q, any=bool(ids) or bool(lost), cats=matcher.cats,
                  fmt_iban=sepa.format_iban, konto=konten.label, bank_refresh=refresh_info(s), here="/admin/finanzen/kommentare")

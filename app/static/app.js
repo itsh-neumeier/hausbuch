@@ -209,6 +209,13 @@ document.addEventListener('click', (e) => {
   fromHash();
 })();
 
+// Sprung zu einem Umsatz in einem zugeklappten Bündel (z. B. nach dem Speichern einer Bemerkung)
+(() => {
+  const el = /^#t\d+$/.test(location.hash) && document.getElementById(location.hash.slice(1));
+  const box = el && el.closest('.tx-bundle');
+  if (box) { box.open = true; el.open = true; el.scrollIntoView({ block: 'center' }); }
+})();
+
 // Umsatz aufklappen: Kategorien erst dann einsetzen (hält lange Listen klein)
 document.addEventListener('toggle', (e) => {
   const sel = e.target.matches && e.target.matches('details.tx[open]') && e.target.querySelector('select[data-cats]');

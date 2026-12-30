@@ -351,6 +351,11 @@ html.js .panel:not(.on){display:none}
 .tx{border-bottom:1px solid var(--line)}
 .tx>summary{display:flex;align-items:center;gap:12px;padding:10px 6px;margin:0 -6px;cursor:pointer;list-style:none}
 .tx>summary::-webkit-details-marker{display:none}
+.tx-bundle{border-bottom:1px solid var(--line)}.tx-bundle>summary{display:flex;align-items:center;gap:12px;padding:10px 6px;margin:0 -6px;cursor:pointer;list-style:none}
+.tx-bundle>summary::-webkit-details-marker{display:none}.tx-bundle>summary:hover{background:color-mix(in srgb,var(--accent) 6%,transparent)}
+.tx-n{flex:none;color:var(--accent);font-weight:600}.tx-n::after{content:"";display:inline-block;width:5px;height:5px;margin:0 2px 3px 7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);transition:transform .15s}.tx-bundle[open]>summary .tx-n::after{transform:rotate(225deg);margin-bottom:0}
+.tx-bundle>div{margin:0 0 8px 17px;padding-left:14px;border-left:2px solid var(--line)}.tx-bundle .tx:last-child{border-bottom:0}
+.tx-bundle>div .tx>summary{padding:7px 6px}.tx-bundle>div .tx-ic,.tx-bundle>div .tx-main>b{display:none}.tx-bundle>div .tx-sub>span:not(.tx-purpose){display:none}.tx-bundle>div .tx-purpose{color:var(--fg);font-size:.92rem;white-space:normal;overflow-wrap:anywhere}.tx-bundle>div .tx-amt{font-weight:500}.tx-bundle>div .tx-more{padding-left:0}
 .tx-ic{--c:var(--muted);flex:none;width:36px;height:36px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:600;font-size:.95rem;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent)}
 .tx-main{flex:1;min-width:0}
 .tx-main>b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
