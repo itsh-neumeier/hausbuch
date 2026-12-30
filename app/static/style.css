@@ -315,6 +315,13 @@ dialog.confirm-dialog h2{margin-top:0}
 .f-panelnav{margin-bottom:16px}
 html.js .panel:not(.on){display:none}
 /* Zweispaltig: Hauptsache links, Kennzahlen und Aufgaben rechts */
+.st-areas{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-bottom:16px}
+.st-areas .card{margin:0;display:flex;flex-direction:column}
+.st-head{display:flex;align-items:center;gap:14px;margin-bottom:12px;color:var(--fg) !important;text-decoration:none}
+.st-head>span:nth-child(2){flex:1}.st-head b{display:block;font-size:1.2rem}.st-head:hover b{color:var(--accent)}
+.st-ic{flex:none;display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:12px;color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.st-links{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto;padding-top:14px}
+.st-links a{padding:8px 12px;border:1px solid var(--line);border-radius:999px;text-decoration:none;font-size:.9rem}
 .f-dash{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
 .f-dash .card{margin-bottom:0}
 .f-main,.f-side{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}

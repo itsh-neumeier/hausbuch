@@ -529,8 +529,8 @@ def todos(s: Session, d: dict, res: list, exports: list) -> list[dict]:
     return sorted(out, key=lambda x: order[x["level"]])
 
 
-@router.get("/admin/finanzen", response_class=HTMLResponse)
-def home(request: Request, s: Session = Depends(get_session)):
+def summary(s: Session) -> dict:
+    """Guthaben, Kredite, Spielraum und Rücklagen für die Übersichten."""
     from . import banking, finance, reserves
 
     accs = accounts_list(s)
@@ -553,7 +553,15 @@ def home(request: Request, s: Session = Depends(get_session)):
         res.append({"bld": b, "total": total, "bank": b.bank_reserve_balance, "lines": len(reserves.open_lines(s, b)),
                     "negative": [r for r in rows if r["total"] < -0.005 and not r["ref"].startswith("kr:")],
                     "diff": round(b.bank_reserve_balance - total, 2) if b.bank_reserve_balance is not None else None})
-    exports = banking.open_exports(s)
+    return {"grouped": grouped, "assets": assets, "loans": loans, "d": d, "res": res, "exports": banking.open_exports(s)}
+
+
+@router.get("/admin/finanzen", response_class=HTMLResponse)
+def home(request: Request, s: Session = Depends(get_session)):
+    from . import banking
+
+    x = summary(s)
+    grouped, assets, loans, d, res, exports = (x[k] for k in ("grouped", "assets", "loans", "d", "res", "exports"))
     latest = txn_rows(s, "", date.today() - timedelta(days=45), None, matcher=d["matcher"])[:8]
     return _page(request, "finance_home.html", grouped=grouped, assets=assets, loans=loans, net=round(assets + loans, 2),
                  groups=by_day(latest), d=d, res=res, todos=todos(s, d, res, exports), fmt_iban=sepa.format_iban,

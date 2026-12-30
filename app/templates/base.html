@@ -37,11 +37,12 @@
     {%- set p = request.url.path -%}
     <a href="{{ href }}" {% if (exact and p == href) or (not exact and p.startswith(href)) %}class="active" aria-current="page"{% endif %}>{{ label }}</a>
   {%- endmacro %}
-  {% set in_immo = path == '/admin' or path.startswith(('/admin/billings', '/admin/parties', '/admin/costs', '/admin/buildings', '/admin/messages', '/admin/waste')) %}
+  {% set in_immo = path.startswith(('/admin/abrechnungen', '/admin/billings', '/admin/parties', '/admin/costs', '/admin/buildings', '/admin/messages', '/admin/waste')) %}
   {% set in_fin = path.startswith(('/admin/reserves', '/admin/finanzen', '/admin/bank', '/admin/pruefung')) %}
   {% set in_sys = path.startswith(('/admin/settings', '/admin/users', '/admin/whatsapp', '/admin/api-keys', '/admin/mailbox', '/admin/vrm', '/admin/victron')) %}
+  {{ nav_link('/admin', 'Übersicht', true) }}
   <details class="nav-group{{ ' active' if in_immo }}"><summary>🏠 Immobilie</summary><div class="nav-menu">
-    {{ nav_link('/admin', 'Abrechnungen', true) }}
+    {{ nav_link('/admin/abrechnungen', 'Abrechnungen') }}
     {{ nav_link('/admin/parties', 'Parteien') }}
     {{ nav_link('/admin/costs', 'Fixkosten & Umlagen') }}
     {{ nav_link('/admin/buildings', 'Gebäude') }}

@@ -49,7 +49,7 @@ def test_multisite_roles_scoping_and_photo():
             assert (b1.building_id, b2.building_id) == (1, 2)
             assert [p["name"] for p in b2.result["parties"]] == ["Haus 2 Mieter"]  # nur Parteien des Gebäudes
             assert b2.result["building"]["building_id"] == "GID-02"
-        page = c.get("/admin").text
+        page = c.get("/admin/abrechnungen").text
         assert "Gartenhaus" in page and "GID-02" in page  # Gebäude-Spalte bei mehreren Gebäuden
         # Foto mit Zuschnitt (Data-URL) hochladen
         r = c.post("/admin/buildings/2", data={"code": "GID-02", "name": "Gartenhaus", "address": "Weg 2, 1 Ort",
@@ -66,7 +66,7 @@ def test_multisite_roles_scoping_and_photo():
 
         # Verwalter von Gebäude 2: sieht nur Gebäude 2, keine globalen Einstellungen
         login(c, "verwalter", "verw-pass-1")
-        page = c.get("/admin").text
+        page = c.get("/admin/abrechnungen").text
         assert "B2" in page and "B1" not in page
         assert c.get(f"/admin/billings/{b1.id}").status_code == 404
         assert c.get(f"/admin/billings/{b2.id}").status_code == 200
@@ -99,3 +99,19 @@ def test_migration_promotes_existing_admins():
     db._migrate_multisite()
     with SessionLocal() as s:
         assert s.query(User).filter(User.username == "alt").one().role == "superadmin"
+
+
+def test_start_page_leads_to_both_areas():
+    with TestClient(app) as c:
+        page = c.get("/admin").text
+        assert "<h1>Übersicht</h1>" in page and "Guthaben" in page and "Zu erledigen" in page
+        for href in ("/admin/abrechnungen", "/admin/finanzen", "/admin/finanzen/umsaetze", "/admin/reserves", "/admin/parties"):
+            assert f'href="{href}"' in page and c.get(href).status_code == 200, href
+        assert "<h1>Abrechnungen</h1>" in c.get("/admin/abrechnungen").text
+        c.post("/setup", data={"username": "admin", "password": "admin-pass-1", "password2": "admin-pass-1"})
+        c.post("/admin/users/0", data={"username": "verw", "role": "admin", "password": "verwalter-1", "active": "1"})
+        c.get("/logout")
+        r = c.post("/login", data={"username": "verw", "password": "verwalter-1"}, follow_redirects=False)
+        assert r.headers["location"] == "/admin"
+        page = c.get("/admin").text  # Verwalter ohne Bankzugriff: keine Kontostände, nur Rücklagen
+        assert "Guthaben" not in page and 'href="/admin/finanzen' not in page and 'class="st-head" href="/admin/reserves"' in page

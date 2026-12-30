@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block content %}
+<h1>Übersicht</h1>
+<div class="st-areas">
+  <section class="card st-area">
+    <a class="st-head" href="{{ billings_url }}"><span class="st-ic">{{ icon('house', 26) }}</span><span><b>Immobilie</b><span class="muted">Abrechnungen, Parteien und Gebäude</span></span>{{ icon('chevron', 20) }}</a>
+    <div class="f-kv"><span>Zuletzt abgeschlossen</span><b>{{ (last.period_start|de_date ~ ' – ' ~ last.period_end|de_date) if last else '–' }}</b></div>
+    <div class="f-kv"><span>Entwürfe</span><b>{{ drafts }}</b></div>
+    <div class="f-kv"><span>Aktive Parteien</span><b>{{ parties }}</b></div>
+    <nav class="st-links" aria-label="Immobilie">
+      <a href="{{ billings_url }}">Abrechnungen</a><a href="/admin/billings/new">Neue Rechnung</a><a href="/admin/parties">Parteien</a><a href="/admin/costs">Fixkosten &amp; Umlagen</a><a href="/admin/buildings">Gebäude</a><a href="/admin/messages">Mitteilungen</a><a href="/admin/waste">Abfallkalender</a>
+    </nav>
+  </section>
+  <section class="card st-area">
+    {% if fin %}
+    <a class="st-head" href="/admin/finanzen"><span class="st-ic">{{ icon('bank', 26) }}</span><span><b>Finanzen</b><span class="muted">Konten, Zahlungen und Budget</span></span>{{ icon('chevron', 20) }}</a>
+    <div class="f-kv"><span>Guthaben</span><b>{{ fin.assets|eur }}</b></div>
+    <div class="f-kv"><span>Frei bis {{ fin.d.end.strftime('%d.%m.') }} nach Budgets</span><b class="{{ 'neg' if fin.d.free is not none and fin.d.free < 0 }}">{{ fin.d.free|eur if fin.d.free is not none else '–' }}</b></div>
+    {% for r in fin.res %}<div class="f-kv"><span>Rücklagen{% if fin.res|length > 1 %} {{ r.bld.code or r.bld.name }}{% endif %}</span><b>{{ r.total|eur }}</b></div>{% endfor %}
+    <nav class="st-links" aria-label="Finanzen">
+      <a href="/admin/finanzen/umsaetze">Umsätze</a><a href="/admin/finanzen/zahlung">Überweisen</a><a href="/admin/reserves">Rücklagen</a><a href="/admin/finanzen/monat">Monatsübersicht</a><a href="/admin/finanzen/budget">Budget</a>
+    </nav>
+    {% else %}
+    <a class="st-head" href="/admin/reserves"><span class="st-ic">{{ icon('pot', 26) }}</span><span><b>Rücklagen</b><span class="muted">Töpfe, Zuführungen und Gutschriften</span></span>{{ icon('chevron', 20) }}</a>
+    {% endif %}
+  </section>
+</div>
+<div class="card f-todo">
+  <h2>Zu erledigen</h2>
+  {% for x in todos %}<a href="{{ x.href }}" class="f-item lvl-{{ x.level }}"><span><b>{{ x.title }}</b><span class="muted">{{ x.sub }}</span></span>{{ icon('chevron', 18) }}</a>
+  {% else %}<p class="f-ok">{{ icon('check', 18) }} Alles erledigt</p>{% endfor %}
+</div>
+{% endblock %}

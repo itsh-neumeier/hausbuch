@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
-from . import accounts, api, audit, auth, banking, check, hosts, konten, learn, mandate, finance, reserves, branding, scope, invoice_import, mailbox, mailer, notes, notify, offsets, runs, service, victron, vrm, wa_cloud, whatsapp
+from . import accounts, api, audit, auth, banking, check, hosts, konten, learn, mandate, finance, reserves, branding, scope, invoice_import, mailbox, mailer, notes, notify, offsets, runs, service, start, victron, vrm, wa_cloud, whatsapp
 from .config import config
 from .db import (Allocation, Billing, Building, FixedCost, IgnoredInvoice, Party, User, SessionLocal, get_session, get_settings,
                  init_db, save_settings)
@@ -87,6 +87,7 @@ app.include_router(learn.router)
 app.include_router(konten.router)
 app.include_router(notes.router)
 app.include_router(mandate.router)
+app.include_router(start.router)
 
 
 # --------------------------------------------------------------------------- Helfer
@@ -224,7 +225,8 @@ def manifest(request: Request, app: str = "admin", name: str = "", bank: int = 0
         data["theme_color"] = branding.admin_color(st)
         data.update(id="/admin", start_url="/admin?source=pwa", scope="/", name=title, short_name=title,
                     description=f"{title} – Abrechnung, Mieterportal und Hausverwaltung",
-                    shortcuts=[{"name": "Abrechnungen", "url": "/admin", "icons": data["icons"][:1]},
+                    shortcuts=[{"name": "Abrechnungen", "url": "/admin/abrechnungen", "icons": data["icons"][:1]},
+                               {"name": "Finanzen", "url": "/admin/finanzen", "icons": data["icons"][:1]},
                                {"name": "Mitteilungen", "url": "/admin/messages", "icons": data["icons"][:1]}])
         if bank:  # Rolle „Online-Banking“
             data.update(description=f"{title} – Online-Banking", start_url="/admin/finanzen?source=pwa",
@@ -264,18 +266,12 @@ def healthz():
 
 
 # --------------------------------------------------------------------------- Übersicht
-@app.get("/admin", response_class=HTMLResponse)
+@app.get("/admin/abrechnungen", response_class=HTMLResponse)
 def index(request: Request, s: Session = Depends(get_session)):
     # Verwalter sehen nur ihre Gebäude; nicht zugeordnete Rechnungen sieht (und ordnet zu) der Super-Admin
     billings = scope.filter_query(s.query(Billing), Billing.building_id).order_by(Billing.period_start.desc()).all()
     st = get_settings(s)
-    setup_missing = [
-        label for key, label in (("entity_total", "Gesamtverbrauch-Entität"), ("entity_grid", "Zähler-Entität"))
-        if not st[key]
-    ]
-    if not service.active_parties(s):
-        setup_missing.append("Parteien")
-    return render(request, "index.html", billings=billings, setup_missing=setup_missing,
+    return render(request, "index.html", billings=billings, setup_missing=start.setup_missing(s),
                   buildings={b.id: b for b in _buildings(s)},
                   imap_ok=mailbox.configured(), mbox=mailbox.status, imap=config,
                   senders=mailbox.sender_patterns(st), forwarded=bool(st["imap_forwarded"]))
@@ -291,8 +287,8 @@ async def billings_bulk_delete(request: Request, s: Session = Depends(get_sessio
         blocked += service.delete_billing(s, b)
         n += 1
     if not n:
-        return redirect("/admin", "Keine Entwürfe ausgewählt.")
-    return redirect("/admin", f"{n} Entwurf/Entwürfe gelöscht" + (f" · {blocked} für den Postfach-Abruf gesperrt" if blocked else ""))
+        return redirect("/admin/abrechnungen", "Keine Entwürfe ausgewählt.")
+    return redirect("/admin/abrechnungen", f"{n} Entwurf/Entwürfe gelöscht" + (f" · {blocked} für den Postfach-Abruf gesperrt" if blocked else ""))
 
 
 @app.post("/admin/mailbox/unignore/{iid}")
@@ -308,7 +304,7 @@ def mailbox_unignore(iid: int, s: Session = Depends(get_session)):
 
 @app.post("/admin/mailbox/check")
 async def mailbox_check():
-    return redirect("/admin", await mailbox.check_mailbox())
+    return redirect("/admin/abrechnungen", await mailbox.check_mailbox())
 
 
 @app.post("/admin/billings/import")
@@ -1142,7 +1138,7 @@ async def billing_save(request: Request, bid: int, s: Session = Depends(get_sess
 
     if action == "delete":
         blocked = service.delete_billing(s, b, block_reimport=not form.get("allow_reimport"))
-        return redirect("/admin", "Abrechnung gelöscht" + (" · wird beim Postfach-Abruf nicht erneut importiert"
+        return redirect("/admin/abrechnungen", "Abrechnung gelöscht" + (" · wird beim Postfach-Abruf nicht erneut importiert"
                                                            if blocked else ""))
     if action == "reopen":
         b.status = "draft"
