@@ -97,3 +97,35 @@ def test_merchant_detection():
     assert not learn.is_merchant("Max Mustermann", pw) and not learn.is_merchant("NEUMEIER TIMO", pw)
     assert not learn.is_merchant("Timo Muster", pw)
     assert learn.sanitize("AMAZON MKTP DE 302-1234567-1234567") == "AMAZON MKTP DE"
+
+
+def test_own_transfers_never_follow_the_own_name():
+    """Bei Umbuchungen steht der eigene Name als Empfänger: gelernte Zuordnungen und Regeln darauf gelten dort nicht."""
+    from app.finance import OWN_RESERVE, Matcher
+
+    me = "Muster Timo"
+    with TestClient(app) as c:
+        _import(c, [tx("2026-11-03", 585.65, me, "BUDGET GARTEN ROBOTER", other=RESERVE), tx("2026-11-04", -9.0, me, "PRIVAT")])
+        with SessionLocal() as s:
+            for k in s.query(FinCategory):  # „Rücklagen“ hat eine Regel fürs Rücklagenkonto, hier geht es um den Namen
+                k.rules = "" if OWN_RESERVE in k.rules.lower() else k.rules
+            cash = s.query(FinCategory).filter(FinCategory.name == "Bargeld").one()
+            cid, rules = cash.id, cash.rules
+            tid = s.query(FinTxn).filter(FinTxn.amount == 585.65).one().id
+            learn.remember(s, learn.name_key(s.get(FinTxn, tid)), cid, "lern")
+            s.commit()
+        cat = lambda s, amount: Matcher(s).category(s.query(FinTxn).filter(FinTxn.amount == amount).one())  # noqa: E731
+        listed = lambda: "GARTEN ROBOTER" in c.get(f"/admin/finanzen/konto/{GIRO}?tage=alle&kat={cid}").text  # noqa: E731
+        with SessionLocal() as s:
+            assert cat(s, 585.65) is None and cat(s, -9.0).id == cid  # fremdes Konto gleichen Namens: Lernspeicher gilt
+            assert tid not in learn.suggestions(s, Matcher(s), s.query(FinTxn).all())
+            s.query(FinMemory).delete()
+            s.get(FinCategory, cid).rules = rules + ", MUSTER TIMO"
+            s.commit()
+            assert cat(s, 585.65) is None and cat(s, -9.0).id == cid
+        assert not listed()
+        # bewusst zugeordnet bleibt möglich, wird angezeigt und merkt sich höchstens das Konto, nicht den Namen
+        c.post(f"/admin/finanzen/txn/{tid}", data={"category": str(cid), "remember": "1"})
+        with SessionLocal() as s:
+            assert f"iban:{RESERVE}" in s.get(FinCategory, cid).rules and cat(s, 585.65).id == cid
+        assert listed()

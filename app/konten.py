@@ -283,7 +283,7 @@ def txn_rows(s: Session, iban: str = "", start: Optional[date] = None, end: Opti
         r = {"t": t, "iban": t.account_iban, "account": nm.get(t.account_iban, "Konto"), "other_iban": other,
              "internal": internal, "title": (nm.get(other) if internal else "") or payee.label(t) or t.info or "Umsatz",
              "shop": payee.merchant(t),
-             "cat": cat, "fin": f, "gegen": g, "sugg": None, "off": off if g is None or g.amount * t.amount > 0 else -off, "done": done, "links": []}
+             "cat": cat, "show_cat": cat is not None and not (internal and finance.is_transfer_cat(cat)), "fin": f, "gegen": g, "sugg": None, "off": off if g is None or g.amount * t.amount > 0 else -off, "done": done, "links": []}
         if needle:
             hay = " ".join([r["title"], t.name, t.purpose, t.info, cat.name if cat else ""]).lower()
             money = f"{abs(t.amount):.2f}".replace(".", ",")

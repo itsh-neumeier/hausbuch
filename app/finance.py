@@ -117,6 +117,16 @@ def parse_rules(text: str) -> list[Rule]:
     return out
 
 
+def holder_words(s: Session) -> set:
+    """Namensteile des Inhabers des Hauptkontos."""
+    from .db import BankAccess
+
+    iban = finance_iban(s)
+    names = [b.account_name for b in s.query(Building) if iban and sepa.normalize_iban(b.account_iban) == iban]
+    names += [x.get("owner", "") for a in s.query(BankAccess) for x in (a.accounts or []) if iban and x.get("iban") == iban]
+    return {w for n in names for w in norm(n or "").split()}
+
+
 class Matcher:
     def __init__(self, s: Session):
         self.cats = s.query(FinCategory).order_by(FinCategory.sort, FinCategory.id).all()
@@ -127,6 +137,14 @@ class Matcher:
         from .learn import memory
 
         self.memory = memory(s)  # Lernspeicher: Empfänger → Kategorie
+        from .audit import own_ibans
+
+        self.own = own_ibans(s)
+        self.holder = holder_words(s)
+
+    def internal(self, t: FinTxn) -> bool:
+        """Umbuchung zwischen eigenen Konten: Der Empfänger ist man selbst, sein Name sagt nichts über den Zweck."""
+        return bool(t.iban) and sepa.normalize_iban(t.iban) in self.own
 
     def category(self, t: FinTxn) -> Optional[FinCategory]:
         if t.category_id and t.category_id in self.by_id:
@@ -163,9 +181,11 @@ class Matcher:
         if payee.service(t) and (c := self._by_merchant(t)) is not None:
             return c
         name, purpose, iban = norm(t.name), norm(t.purpose), sepa.normalize_iban(t.iban)
-        best, best_len = None, 0
+        best, best_len, internal = None, 0, self.internal(t)
         for c, rules in self.rules:
             for r in rules:
+                if internal and r.field == "name" and set(r.text.split()) <= self.holder:
+                    continue  # Regel auf den eigenen Namen träfe jede Umbuchung
                 if r.field == "reserve":
                     hit, size = iban in self.reserve, 99
                 elif r.field == "iban":
@@ -176,7 +196,7 @@ class Matcher:
                         hit = bool(r.rx.search(purpose))
                 if hit and size > best_len:
                     best, best_len = c, size
-        if best is None and self.memory:
+        if best is None and self.memory and not internal:
             from .learn import name_key
 
             cid = self.memory.get(name_key(t))
@@ -624,9 +644,9 @@ def limit_rows(s: Session, today: Optional[date] = None) -> dict:
             "iban": data["iban"], "count": data["count"]}
 
 
-def remember_rule(cat: FinCategory, t: FinTxn) -> str:
-    """Empfänger als Regel übernehmen (Name; ohne Namen die IBAN)."""
-    words = norm(payee.name(t)).strip()  # bei PayPal & Co. der Händler, nicht der Zahlungsdienst
+def remember_rule(cat: FinCategory, t: FinTxn, internal: bool = False) -> str:
+    """Empfänger als Regel übernehmen (Name; ohne Namen und bei eigenen Konten die IBAN)."""
+    words = "" if internal else norm(payee.name(t)).strip()  # bei PayPal & Co. der Händler, nicht der Zahlungsdienst
     if words:
         words = " ".join(words.split()[:3])
         rule = words
@@ -742,7 +762,7 @@ async def finance_txn(request: Request, tid: int, s: Session = Depends(get_sessi
     t.category_id = cat.id if cat else None
     msg = f"Zugeordnet: {cat.name}" if cat else "Zuordnung entfernt"
     if cat and form.get("remember"):
-        rule = remember_rule(cat, t)
+        rule = remember_rule(cat, t, Matcher(s).internal(t))
         if rule:
             words = norm(rule).strip()
             for other in s.query(FinCategory).filter(FinCategory.id != cat.id):  # letzte Entscheidung gilt

@@ -8,7 +8,7 @@
     <span class="tx-ic" {% if r.cat %}style="--c:{{ r.cat.color }}"{% endif %}>{% if r.internal %}{{ icon('swap', 18) }}{% else %}{{ r.title.strip()[:1]|upper }}{% endif %}</span>
     <span class="tx-main"><b>{{ r.title }}</b>
       <span class="tx-sub">{% if not single %}<span>{{ r.account }}</span>{% endif %}
-        {% if r.internal %}<span>Umbuchung</span>{% elif r.cat %}<span class="tx-cat"><i style="background:{{ r.cat.color }}"></i>{{ r.cat.name }}</span>{% elif r.sugg %}<span class="tx-hint">Vorschlag: {{ r.sugg[0].name }}</span>{% elif r.fin and not r.done %}<span class="tx-hint">ohne Kategorie</span>{% endif %}
+        {% if r.internal %}<span>Umbuchung</span>{% endif %}{% if r.show_cat %}<span class="tx-cat"><i style="background:{{ r.cat.color }}"></i>{{ r.cat.name }}</span>{% elif r.internal %}{% elif r.sugg %}<span class="tx-hint">Vorschlag: {{ r.sugg[0].name }}</span>{% elif r.fin and not r.done %}<span class="tx-hint">ohne Kategorie</span>{% endif %}
         {% if t.purpose and t.purpose != r.title %}<span class="tx-purpose">{{ t.purpose[:90] }}</span>{% endif %}</span></span>
     <span class="tx-amt{{ ' plus' if t.amount > 0 }}">{{ '+' if t.amount > 0 }}{{ t.amount|eur }}{% if r.off %}<small>{{ 'gegengerechnet' if r.done else (r.off|abs)|eur ~ ' gegengerechnet' if r.internal else 'zählt ' ~ (t.amount + r.off)|eur }}</small>{% endif %}</span>
   </summary>
@@ -28,7 +28,7 @@
         <input type="hidden" name="back" value="{{ here }}">
         <label>Kategorie<select name="category" data-cats data-sel="{{ r.cat.id if r.cat else (r.sugg[0].id if r.sugg else '') }}">
           {% set pre = r.cat or (r.sugg[0] if r.sugg else none) %}<option value="{{ pre.id if pre }}" selected>{{ pre.name if pre else '– keine –' }}</option></select></label>
-        <label class="check"><input type="checkbox" name="remember" value="1" {% if not r.cat %}checked{% endif %}> künftig immer für {{ "„" ~ r.shop ~ "“" if r.shop else "diesen Empfänger" }}</label>
+        <label class="check"><input type="checkbox" name="remember" value="1" {% if not r.cat and not r.internal %}checked{% endif %}> künftig immer für {{ "„" ~ r.shop ~ "“" if r.shop else "diesen Empfänger" }}</label>
         <button>Speichern</button>
       </form>
       {% endif %}
