@@ -1,7 +1,10 @@
 """SEPA-Lastschriftmandate: aus den Abbuchungen erkennen, benennen und einer Kategorie zuordnen.
 
 Jede Lastschrift trägt die Gläubiger-ID (wer bucht ab) und die Mandatsreferenz (welche Vereinbarung). Damit lassen sich
-zwei Kundenkonten beim selben Händler unterscheiden, obwohl beide Abbuchungen gleich heißen."""
+zwei Kundenkonten beim selben Händler unterscheiden, obwohl beide Abbuchungen gleich heißen.
+
+Kartenzahlungen nennen im Verwendungszweck die Kartenfolgenummer („Debitk.1 2028-12“, „KFN 1 VJ 2812“): Sie unterscheidet die
+Karten eines Kontos, z. B. die von zwei Kontoinhabern."""
 from __future__ import annotations
 
 import re
@@ -10,6 +13,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from . import payee
@@ -19,6 +23,17 @@ from .db import AccountTxn, FinCategory, Mandate, get_session
 router = APIRouter()
 URL = "/admin/finanzen/lastschriften"
 _NONE = {"NOTPROVIDED", "NONREF", "NICHTANGEGEBEN"}
+
+
+CARD = "KARTE"
+_CARD = re.compile(r"\bDEBITK\.?\s*(\d)(?!\d)|\bKFN\s*(\d{1,2})\b|FOLGENR\.?\s*(\d{1,3})\b|\bGA NR\s?\w+ BLZ\s?\d{8} (\d)\b", re.I)
+_CARD_HINTS = ("%DEBITK%", "%KFN%", "%FOLGENR%", "%GA NR%")
+
+
+def card_no(purpose: str) -> str:
+    """Kartenfolgenummer aus dem Verwendungszweck einer Kartenzahlung oder Abhebung."""
+    m = _CARD.search(purpose or "")
+    return str(int(next(g for g in m.groups() if g))) if m else ""
 
 
 def clean(ref: str) -> str:
@@ -31,7 +46,11 @@ def key(t) -> Optional[tuple]:
 
 
 def sync(s: Session) -> int:
-    """Neue Mandate aus den gespeicherten Abbuchungen anlegen."""
+    """Neue Mandate und Karten aus den gespeicherten Umsätzen anlegen."""
+    s.flush()
+    for t in s.query(AccountTxn).filter(AccountTxn.mandate == "", or_(*[AccountTxn.purpose.ilike(h) for h in _CARD_HINTS])):
+        if n := card_no(t.purpose):
+            t.creditor, t.mandate = CARD, f"{t.account_iban}#{n}"
     s.flush()
     have = {(m.creditor, m.ref) for m in s.query(Mandate)}
     new = 0
@@ -50,7 +69,7 @@ class Book:
         from .konten import soft_key
 
         self.soft_key = soft_key
-        self.by_key = {(m.creditor, m.ref): m for m in s.query(Mandate) if m.name or m.category_id}
+        self.by_key = {(m.creditor, m.ref): m for m in s.query(Mandate) if (m.name or m.category_id) and not m.card}
         self.digest, self.soft = {}, {}
         if self.by_key:
             for t in s.query(AccountTxn).filter(AccountTxn.mandate != ""):
@@ -70,7 +89,7 @@ class Book:
 
 
 def overview(s: Session) -> list[dict]:
-    """Alle Mandate mit Empfänger, letzter Abbuchung und Summe der letzten zwölf Monate; unbenannte je Empfänger beieinander."""
+    """Alle Mandate und Karten mit letzter Abbuchung und Summe der letzten zwölf Monate; mehrere beim selben Empfänger zuerst."""
     rows = {(m.creditor, m.ref): {"m": m, "title": "", "n": 0, "year": 0.0, "last": None, "amount": 0.0, "iban": ""} for m in s.query(Mandate)}
     since = date.today() - timedelta(days=365)
     for t in s.query(AccountTxn).filter(AccountTxn.mandate != "").order_by(AccountTxn.booking_date, AccountTxn.id):
@@ -82,12 +101,29 @@ def overview(s: Session) -> list[dict]:
         if t.booking_date and t.booking_date >= since:
             r["year"] = round(r["year"] + t.amount, 2)
     out = [r for r in rows.values() if r["n"]]
+    for r in out:
+        # Kartenzahlung mit Unterschrift erzeugt jedes Mal ein neues Mandat: nicht zwischen die echten Mandate mischen
+        r["once"] = r["n"] == 1 and not r["m"].card and not r["m"].name and not r["m"].category_id
+        if r["m"].card:
+            r["title"] = r["m"].card
     same: dict[str, int] = {}
     for r in out:
+        if r["once"]:
+            continue
         same[r["title"].upper()] = same.get(r["title"].upper(), 0) + 1
     for r in out:
-        r["several"] = same[r["title"].upper()] > 1  # mehrere Mandate beim selben Empfänger
+        r["several"] = same.get(r["title"].upper(), 0) > 1  # mehrere Mandate beim selben Empfänger
     return sorted(out, key=lambda r: (not r["several"], r["title"].upper(), -(r["last"] or date.min).toordinal()))
+
+
+def by_name(rows: list[dict]) -> list[dict]:
+    """Benannte Mandate je Name zusammengefasst."""
+    groups: dict[str, dict] = {}
+    for r in rows:
+        g = groups.setdefault(r["m"].name.casefold(), {"name": r["m"].name, "rows": [], "year": 0.0})
+        g["rows"].append(r)
+        g["year"] = round(g["year"] + r["year"], 2)
+    return [groups[k] for k in sorted(groups)]
 
 
 @router.get(URL, response_class=HTMLResponse)
@@ -97,7 +133,10 @@ def mandates_page(request: Request, s: Session = Depends(get_session)):
 
     finance.seed(s)
     cats = [c for c in s.query(FinCategory).order_by(FinCategory.sort, FinCategory.id) if c.kind in ("variabel", "fix")]
-    return _page(request, "lastschriften.html", rows=overview(s), cats=cats, konto=konten.label, fin=finance.finance_iban(s),
+    rows = overview(s)
+    return _page(request, "lastschriften.html", cards=[r for r in rows if r["m"].card], once=[r for r in rows if r["once"]],
+                 rows=[r for r in rows if not r["m"].card and not r["once"] and not r["m"].name],
+                 named=by_name([r for r in rows if not r["m"].card and r["m"].name]), cats=cats, konto=konten.label, fin=finance.finance_iban(s),
                  bank_refresh=refresh_info(s), here=URL)
 
 
@@ -110,6 +149,6 @@ async def mandate_save(request: Request, mid: int, s: Session = Depends(get_sess
     m.name = " ".join(str(form.get("name", "")).split())[:60]
     raw = str(form.get("category", ""))
     c = s.get(FinCategory, int(raw)) if raw.isdigit() else None
-    m.category_id = c.id if c is not None and c.kind in ("variabel", "fix") else None
+    m.category_id = c.id if c is not None and c.kind in ("variabel", "fix") and not m.card else None
     s.commit()
-    return _redirect(f"{URL}#m{mid}", "Lastschrift gespeichert")
+    return _redirect(f"{URL}#m{mid}", "Karte gespeichert" if m.card else "Lastschrift gespeichert")

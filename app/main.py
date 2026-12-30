@@ -54,6 +54,8 @@ async def lifespan(_app):
     with SessionLocal() as s:
         branding.migrate(s)
         konten.backfill(s)
+        mandate.sync(s)  # Karten in schon gespeicherten Umsätzen erkennen
+        s.commit()
         if name := auth.bootstrap(s):
             print(f"Login aktiv: Verwalter „{name}“ aus APP_USER/APP_PASSWORD angelegt.")
         if (who := os.getenv("APP_2FA_RESET", "").strip()) and (u := auth.find_user(s, who)) is not None:

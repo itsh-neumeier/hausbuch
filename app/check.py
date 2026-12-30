@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections import Counter
 from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -18,7 +19,7 @@ from sqlalchemy.orm import Session
 from . import learn, paket, reserves
 from .accounts import require_admin
 from .api import authenticate
-from .db import Allocation, BankAccess, Billing, Building, FixedCost, ReserveEntry, SelfLoan, SepaExport, get_session
+from .db import AccountTxn, Allocation, BankAccess, Billing, Building, FixedCost, ReserveEntry, SelfLoan, SepaExport, get_session
 from .service import for_building
 
 router = APIRouter()
@@ -108,6 +109,8 @@ def building_report(s: Session, bld: Building, clean: Scrub) -> dict:
                            "status": ln.status, "offen": reserves.loan_state(s, ln)["open"]}
                           for ln in s.query(SelfLoan).filter(SelfLoan.building_id == bld.id).order_by(SelfLoan.id)],
         "offene_kontozeilen": len(reserves.open_lines(s, bld)),
+        "offene_zeilen": [{"datum": str(l.booking_date or ""), "betrag": l.amount, "konto": l.account, "vorgemerkt": bool(l.pending),
+                           "quelle": l.source} for l in reserves.open_lines(s, bld)[:20]],
     }
 
 
@@ -125,6 +128,25 @@ def bank_orders(s: Session) -> list[dict]:
     return out
 
 
+_SHAPE = {"DEBITK", "KFN", "VJ", "FOLGENR", "VERFALLD", "KARTE", "KARTENNR", "GIROCARD", "VISA", "MASTERCARD", "DEBIT", "DATUM", "UHR", "GA",
+          "NR", "BLZ", "TERMINAL", "KARTENZAHLUNG", "KONTAKTLOS", "APPLE", "GOOGLE", "PAY", "ELV", "PIN", "T"}
+
+
+def cards(s: Session) -> dict:
+    """Erkannte Bankkarten als Anzahl je Kartennummer; für nicht erkannte Kartenzahlungen nur das Textmuster: Ziffern werden
+    zu 9, alle Wörter außer festen Bankbegriffen zu x. Keine Händler, Beträge oder Namen."""
+    seen, shapes = {}, Counter()
+    for t in s.query(AccountTxn).filter(AccountTxn.amount < 0):
+        if t.creditor == "KARTE":
+            k = (t.account_iban[-4:], t.mandate.rpartition("#")[2])
+            seen[k] = seen.get(k, 0) + 1
+        elif not t.mandate and "KART" in (t.info or "").upper():
+            text = re.sub(r"\d", "9", (t.purpose or "").upper())
+            shapes[re.sub(r"[^\W\d_]+", lambda m: m[0] if m[0] in _SHAPE else "x", text)[:60]] += 1
+    return {"erkannt": [{"konto": f"…{k[0]}", "nr": k[1], "anzahl": n} for k, n in sorted(seen.items())],
+            "nicht_erkannt": sum(shapes.values()), "muster": [{"text": x, "anzahl": n} for x, n in shapes.most_common(8)]}
+
+
 def report(s: Session, building_ids: list) -> dict:
     q = s.query(Building).order_by(Building.sort, Building.id)
     if building_ids:
@@ -132,7 +154,7 @@ def report(s: Session, building_ids: list) -> dict:
     clean = Scrub(s)
     return {"version": os.getenv("APP_VERSION", "dev")[:12], "stand": datetime.now().isoformat(timespec="minutes"),
             "heute": date.today().isoformat(), "gebaeude": [building_report(s, b, clean) for b in q],
-            "bankauftraege": [] if building_ids else bank_orders(s)}
+            "bankauftraege": [] if building_ids else bank_orders(s), "karten": {} if building_ids else cards(s)}
 
 
 def _json(data: dict) -> Response:

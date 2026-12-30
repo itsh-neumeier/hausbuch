@@ -8,6 +8,7 @@
     <span class="tx-ic" {% if r.cat %}style="--c:{{ r.cat.color }}"{% endif %}>{% if r.internal %}{{ icon('swap', 18) }}{% else %}{{ r.title.strip()[:1]|upper }}{% endif %}</span>
     <span class="tx-main"><b>{{ r.title }}</b>
       <span class="tx-sub">{% if not single %}<span>{{ r.account }}</span>{% endif %}
+        {% if r.mandate and r.mandate.card and r.mandate.name %}<span>Karte {{ r.mandate.name }}</span>{% endif %}
         {% if r.internal %}<span>Umbuchung</span>{% endif %}{% if r.show_cat %}<span class="tx-cat"><i style="background:{{ r.cat.color }}"></i>{{ r.cat.name }}</span>{% elif r.internal %}{% elif r.sugg %}<span class="tx-hint">Vorschlag: {{ r.sugg[0].name }}</span>{% elif r.fin and not r.done %}<span class="tx-hint">ohne Kategorie</span>{% endif %}
         {% if t.purpose and t.purpose != r.title %}<span class="tx-purpose">{{ t.purpose[:90] }}</span>{% endif %}</span>
       {% if r.note %}<span class="tx-note">{{ icon('note', 16) }}<span>{{ r.note.text }}</span></span>{% endif %}</span>
@@ -21,7 +22,7 @@
       <dt>An</dt><dd>{{ other_side if t.amount < 0 else me_side }}</dd>
       <dt>Verwendungszweck</dt><dd>{{ t.purpose or '–' }}</dd>
       <dt>Buchung</dt><dd>{{ t.booking_date.strftime('%d.%m.%Y') if t.booking_date else '–' }}{% if t.pending %} · vorgemerkt{% endif %}{% if t.info %} · {{ t.info }}{% endif %}{% if t.e2e %} · Ref. {{ t.e2e }}{% endif %}</dd>
-      {% if r.mandate %}<dt>Lastschrift</dt><dd>Mandat {{ r.mandate.ref }}{% if r.mandate.creditor %}, Gläubiger {{ r.mandate.creditor }}{% endif %} · <a href="/admin/finanzen/lastschriften#m{{ r.mandate.id }}">{{ 'Name ändern' if r.mandate.name else 'Namen geben' }}</a></dd>{% endif %}
+      {% if r.mandate %}<dt>{{ 'Karte' if r.mandate.card else 'Lastschrift' }}</dt><dd>{% if r.mandate.card %}{{ r.mandate.card }}{{ ', ' ~ r.mandate.name if r.mandate.name }}{% else %}Mandat {{ r.mandate.ref }}{% if r.mandate.creditor %}, Gläubiger {{ r.mandate.creditor }}{% endif %}{% endif %} · <a href="/admin/finanzen/lastschriften#m{{ r.mandate.id }}">{{ 'Name ändern' if r.mandate.name else 'Namen geben' }}</a></dd>{% endif %}
       {% if r.links %}<dt>Gegengerechnet</dt><dd><ul class="tx-links">{% for l in r.links %}<li><b>{{ l.amount|eur }}</b> {{ 'mit' if r.gegen.amount < 0 else 'auf' }} {{ 'Umbuchung von ' ~ l.own if l.own else l.t|payee }}{% if l.t.booking_date %} <span class="muted">vom {{ l.t.booking_date.strftime('%d.%m.%Y') }}</span>{% endif %}</li>{% endfor %}</ul></dd>{% endif %}
     </dl>
     <form method="post" action="/admin/finanzen/kommentar/{{ r.note.txn_id if r.note else t.id }}" class="tx-noteform">

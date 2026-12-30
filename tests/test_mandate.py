@@ -5,7 +5,7 @@ from datetime import date, timedelta
 
 from fastapi.testclient import TestClient
 
-from app import bankimport, finance, konten
+from app import bankimport, check, finance, konten, mandate
 from app.db import AccountTxn, Building, FinCategory, FinTxn, Mandate, SessionLocal, save_settings
 from app.main import app
 from tests.test_reserves import GIRO, camt
@@ -55,12 +55,16 @@ def test_name_two_accounts_at_one_shop():
     with TestClient(app) as c:
         _load(_file(ROWS))
         page = c.get("/admin/finanzen/lastschriften").text
-        assert page.count("Mandat M-00") == 2 and "z. B. wem das Konto gehört" in page
+        assert page.count("Mandat M-00") == 2 and "Mit Namen" not in page
+        assert "Noch ohne Namen (1)" in page and "nur einmal benutzt (1)" in page
         with SessionLocal() as s:
             ids = {m.ref: m.id for m in s.query(Mandate)}
             cat = {k.name: k.id for k in s.query(FinCategory)}
         c.post(f"/admin/finanzen/lastschriften/{ids['M-001']}", data={"name": " Erika ", "category": str(cat["Kinder"])})
         c.post(f"/admin/finanzen/lastschriften/{ids['M-002']}", data={"name": "Max", "category": str(cat["Gehalt"])})  # Einnahme passt nicht
+        page = c.get("/admin/finanzen/lastschriften").text  # Benannte stehen gruppiert für sich
+        assert "Noch ohne Namen" not in page and "nur einmal benutzt" not in page
+        assert re.search(r"<b>Erika</b> <span[^>]*>1 Mandat, -25,00 € in 12 Monaten", page) and page.index("<b>Erika</b>") < page.index("<b>Max</b>")
         page = c.get("/admin/finanzen/umsaetze").text
         assert page.count(f"<b>{SHOP} · Erika</b>") == 2 and page.count(f"<b>{SHOP} · Max</b>") == 1
         assert c.get("/admin/finanzen/umsaetze?q=erika").text.count('<details class="tx"') == 2
@@ -98,3 +102,32 @@ def test_navigation_links():
         page = c.get("/admin/finanzen/umsaetze").text
         for p in ("kommentare", "lastschriften"):
             assert re.search(rf'href="/admin/finanzen/{p}"', page) and c.get(f"/admin/finanzen/{p}").status_code == 200
+
+
+def test_card_number_from_purpose():
+    for text, no in (("2026-12-29T14:33 Debitk.1 2028-12", "1"), ("KFN 2 VJ 2812", "2"), ("Folgenr. 001 Verfalld. 1228", "1"),
+                     ("GA NR00002317 BLZ79050000 0 30.12/13.40UHR", "0"), ("Debitk. Wertstoffhof", ""), ("RECHNUNG 4711", "")):
+        assert mandate.card_no(text) == no, text
+
+
+def test_cards_are_named_per_account_and_reported_without_details():
+    with TestClient(app) as c:
+        _load([])
+        with SessionLocal() as s:
+            mk = lambda p, a, info="KARTENZAHLUNG": bankimport.Txn(GIRO, date.fromisoformat(DAY), a, p, "Bäckerei Geheim", info=info)  # noqa: E731
+            txns = [mk("2026-12-29T14:33 Debitk.0 2028-12", -4.0), mk("2026-12-29T15:01 Debitk.1 2028-12", -6.0), mk("Einkauf Geheim 77 UHR", -8.0)]
+            konten.store(s, txns)
+            finance.ingest(s, txns, [])
+            s.commit()
+            ids = {m.card: m.id for m in s.query(Mandate)}
+            assert set(ids) == {"Karte 0", "Karte 1"}
+        c.post(f"/admin/finanzen/lastschriften/{ids['Karte 1']}", data={"name": "Erika", "category": "1"})
+        page = c.get(f"/admin/finanzen/konto/{GIRO}?q=karte+erika").text
+        assert page.count('<details class="tx"') == 1 and "<span>Karte Erika</span>" in page and "Bäckerei Geheim ·" not in page
+        page = c.get("/admin/finanzen/lastschriften").text
+        assert "Karte 1 · Erika" in page and "wer die Karte nutzt" in page and "Mit Namen" not in page
+        with SessionLocal() as s:
+            assert s.get(Mandate, ids["Karte 1"]).category_id is None
+            got = check.cards(s)
+        assert [(x["nr"], x["anzahl"]) for x in got["erkannt"]] == [("0", 1), ("1", 1)]
+        assert got["muster"] == [{"text": "x x 99 UHR", "anzahl": 1}] and "Geheim" not in str(got).title()

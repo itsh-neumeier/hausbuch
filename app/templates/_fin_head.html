@@ -33,7 +33,7 @@
 <nav class="f-bottom" aria-label="Finanzen">
   {% for href, label, ic, on in tabs[:4] %}<a href="{{ href }}" class="{{ 'on' if on }}"{% if on %} aria-current="page"{% endif %}>{{ icon(ic, 22) }}<span>{{ label }}</span></a>{% endfor %}
   <details class="f-more"><summary class="{{ 'on' if tabs[4:]|selectattr(3)|list }}">{{ icon('more', 22) }}<span>Mehr</span></summary>
-    <div>{% for href, label, ic, on in tabs[4:] %}<a href="{{ href }}" class="{{ 'on' if on }}">{{ icon(ic, 20) }}{{ label }}</a>{% endfor %}<a href="/admin/finanzen/kommentare">{{ icon('note', 20) }}Bemerkungen</a><a href="/admin/finanzen/lastschriften">{{ icon('refresh', 20) }}Lastschriften</a></div></details>
+    <div>{% for href, label, ic, on in tabs[4:] %}<a href="{{ href }}" class="{{ 'on' if on }}">{{ icon(ic, 20) }}{{ label }}</a>{% endfor %}<a href="/admin/finanzen/kommentare">{{ icon('note', 20) }}Bemerkungen</a><a href="/admin/finanzen/lastschriften">{{ icon('refresh', 20) }}Lastschriften &amp; Karten</a></div></details>
 </nav>
 {% if fin_set %}
 <nav class="f-sub" aria-label="Einstellungen">

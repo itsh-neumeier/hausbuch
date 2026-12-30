@@ -191,7 +191,8 @@ class AccountTxn(Base):
 
 
 class Mandate(Base):
-    """SEPA-Lastschriftmandat (Gläubiger-ID + Mandatsreferenz) mit eigenem Namen und optionaler Kategorie."""
+    """SEPA-Lastschriftmandat (Gläubiger-ID + Mandatsreferenz) mit eigenem Namen und optionaler Kategorie.
+    Bankkarten stehen in derselben Liste: ``creditor`` = „KARTE“, ``ref`` = IBAN#Kartenfolgenummer."""
 
     __tablename__ = "mandates"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -199,6 +200,11 @@ class Mandate(Base):
     ref: Mapped[str] = mapped_column(String(35), default="", index=True)
     name: Mapped[str] = mapped_column(String(60), default="")
     category_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
+    @property
+    def card(self) -> str:
+        """„Karte 1“ bei Bankkarten, sonst leer."""
+        return f"Karte {self.ref.rpartition('#')[2]}" if self.creditor == "KARTE" else ""
 
 
 class TxnNote(Base):
