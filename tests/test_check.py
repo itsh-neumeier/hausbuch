@@ -84,3 +84,30 @@ def test_check_only_on_admin_domain(monkeypatch):
         assert c.get("/api/v1/check", headers=H).status_code == 200
         monkeypatch.setattr(hosts, "area", lambda request: "tenant")
         assert c.get("/api/v1/check", headers=H).status_code == 404
+
+
+def test_budget_and_logos_without_details():
+    from app import check
+    from app.db import Logo, LogoImage, SessionLocal, get_settings, save_settings
+
+    with TestClient(app), SessionLocal() as s:
+        old = get_settings(s).get("fin_dispo")
+        s.query(Logo).delete()
+        s.query(LogoImage).delete()
+        s.add_all([Logo(key="GEHEIMLADEN", name="Geheimladen", domain="geheimladen.de", source="ki"), Logo(key="X", name="X", source="ki"),
+                   LogoImage(domain="geheimladen.de", image=b"x"), LogoImage(domain="a.de", error="HTTP 403"),
+                   LogoImage(domain="b.de", error="Fehler bei b.de")])
+        save_settings(s, {"fin_dispo": "1234.00"})
+        s.commit()
+        d = check.report(s, [])
+        assert d["budget"]["dispo_hinterlegt"] is True and d["budget"]["warnstufe"] in ("keine", "puffer", "dispo", "gesperrt")
+        assert (d["symbole"]["geladen"], d["symbole"]["per_ki_gefunden"], d["symbole"]["per_ki_ohne_ergebnis"]) == (1, 1, 1)
+        assert d["symbole"]["fehler"] == {"HTTP 403": 1, "anderer Fehler": 1}
+        text = str([d["budget"], d["symbole"]]).lower()
+        assert not any(w in text for w in ("geheimladen", "b.de", "1234"))
+        d = check.report(s, [1])  # Schlüssel für einzelne Gebäude: nichts vom Hauptkonto
+        assert d["budget"] == {} and d["symbole"] == {}
+        s.query(Logo).delete()
+        s.query(LogoImage).delete()
+        save_settings(s, {"fin_dispo": old or "0"})
+        s.commit()

@@ -2,7 +2,7 @@
 
 Liefert Rücklagen-Töpfe, Buchungen, offene Zuführungen und Gutschriften, Umlagen/Fixkosten und die Einstellungen dazu.
 Nur diese ausdrücklich aufgezählten Felder gehen raus: keine PIN, Passwörter oder Schlüssel, keine Kontoumsätze außer
-erkannten Rechnungen zu einem Topf. IBANs sind gekürzt, Namen von Personen ersetzt, Anteile nur als Eigentümer/Mieter."""
+erkannten Rechnungen zu einem Topf. Vom Budget nur die Warnstufe, von den Firmensymbolen nur Anzahlen. IBANs sind gekürzt, Namen von Personen ersetzt, Anteile nur als Eigentümer/Mieter."""
 
 from __future__ import annotations
 
@@ -16,10 +16,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
-from . import learn, paket, reserves
+from . import finance, learn, paket, reserves
 from .accounts import require_admin
 from .api import authenticate
-from .db import AccountTxn, Allocation, BankAccess, Billing, Building, FixedCost, ReserveEntry, SelfLoan, SepaExport, get_session
+from .db import (AccountTxn, Allocation, BankAccess, Billing, Building, FixedCost, Logo, LogoImage, ReserveEntry, SelfLoan,
+                 SepaExport, get_session, get_settings)
 from .service import for_building
 
 router = APIRouter()
@@ -147,6 +148,26 @@ def cards(s: Session) -> dict:
             "nicht_erkannt": sum(shapes.values()), "muster": [{"text": x, "anzahl": n} for x, n in shapes.most_common(8)]}
 
 
+def budget_state(s: Session) -> dict:
+    """Warnstufe des Hauptkontos ohne Beträge und Empfänger."""
+    d = finance.overview(s)
+    return {"dispo_hinterlegt": d["dispo"] > 0, "warnstufe": d["risk"] or "keine", "im_dispo": d["overdraft"] > 0,
+            "erwartete_zahlungen": len(d["expected"]), "ausgeblendet": len(d["hidden"]),
+            "monate_mit_minus": sum(m["days"] > 0 for m in d["dispo_months"]), "monate_im_verlauf": len(d["dispo_months"])}
+
+
+def logo_state(s: Session) -> dict:
+    """Firmensymbole nur als Anzahl, ohne Firmennamen und Internetadressen."""
+    st = get_settings(s)
+    failed = [e for (e,) in s.query(LogoImage.error).filter(LogoImage.image.is_(None))]
+    return {"automatik": st.get("fin_logos") != "0", "ki": st.get("fin_logo_ai") == "1",
+            "geladen": s.query(LogoImage).filter(LogoImage.image.isnot(None)).count(), "fehlgeschlagen": len(failed),
+            "fehler": dict(Counter(e if re.fullmatch(r"HTTP \d{3}", e or "") else "anderer Fehler" for e in failed)),
+            "per_ki_gefunden": s.query(Logo).filter(Logo.source == "ki", Logo.domain != "").count(),
+            "per_ki_ohne_ergebnis": s.query(Logo).filter(Logo.source == "ki", Logo.domain == "").count(),
+            "ki_heute_gefragt": st.get("fin_logo_ai_day") == date.today().isoformat()}
+
+
 def report(s: Session, building_ids: list) -> dict:
     q = s.query(Building).order_by(Building.sort, Building.id)
     if building_ids:
@@ -154,7 +175,8 @@ def report(s: Session, building_ids: list) -> dict:
     clean = Scrub(s)
     return {"version": os.getenv("APP_VERSION", "dev")[:12], "stand": datetime.now().isoformat(timespec="minutes"),
             "heute": date.today().isoformat(), "gebaeude": [building_report(s, b, clean) for b in q],
-            "bankauftraege": [] if building_ids else bank_orders(s), "karten": {} if building_ids else cards(s)}
+            "bankauftraege": [] if building_ids else bank_orders(s), "karten": {} if building_ids else cards(s),
+            "budget": {} if building_ids else budget_state(s), "symbole": {} if building_ids else logo_state(s)}
 
 
 def _json(data: dict) -> Response:
