@@ -38,7 +38,7 @@
         </summary>
         <div class="f-payees">
           {% if x.used < 0 %}<p class="muted">Ein Eingang zählt hier als negative Ausgabe. Ist es Gehalt oder eine andere Einnahme, öffne „Einzelne Umsätze“ und wähle beim Eingang eine Einnahme-Kategorie.</p>{% endif %}
-          {% for p in x.payees[:12] %}<div class="f-kv"><span>{{ p.name[:60] }}{% if p.n > 1 %} <span class="muted">{{ p.n }}×</span>{% endif %}{% if p.off %} <span class="muted">{{ p.off|eur }} gegengerechnet</span>{% endif %}</span><b class="{{ 'pos' if p.sum > 0 }}">{{ (0 - p.sum)|eur }}</b></div>{% endfor %}
+          {% for p in x.payees[:12] %}<div class="f-kv"><span>{% set lg = logo(p.name) %}{% if lg %}<img class="lg-s" src="{{ lg }}" alt="" loading="lazy">{% endif %}{{ p.name[:60] }}{% if p.n > 1 %} <span class="muted">{{ p.n }}×</span>{% endif %}{% if p.off %} <span class="muted">{{ p.off|eur }} gegengerechnet</span>{% endif %}</span><b class="{{ 'pos' if p.sum > 0 }}">{{ (0 - p.sum)|eur }}</b></div>{% endfor %}
           {% if x.payees|length > 12 %}<p class="muted">und {{ x.payees|length - 12 }} weitere Empfänger</p>{% endif %}
           <p><a href="/admin/finanzen/konto/{{ r.iban }}?tage={{ r.cur.query }}{{ '&kat=' ~ x.cat.id if x.cat else '&art=offen' }}">{{ 'Einzelne Umsätze' if x.cat else 'Kategorie zuordnen' }}</a></p>
         </div>

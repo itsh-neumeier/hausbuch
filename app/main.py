@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
-from . import accounts, api, audit, auth, banking, check, hosts, konten, learn, mandate, finance, reserves, branding, scope, invoice_import, mailbox, mailer, notes, notify, offsets, runs, service, start, victron, vrm, wa_cloud, whatsapp
+from . import accounts, api, audit, auth, banking, check, hosts, konten, learn, logos, mandate, finance, reserves, branding, scope, invoice_import, mailbox, mailer, notes, notify, offsets, runs, service, start, victron, vrm, wa_cloud, whatsapp
 from .config import config
 from .db import (Allocation, Billing, Building, FixedCost, IgnoredInvoice, Party, User, SessionLocal, get_session, get_settings,
                  init_db, save_settings)
@@ -43,6 +43,7 @@ async def reminder_loop() -> None:
                 await asyncio.to_thread(service.recurring_tick, s)
             banking.auto_tick_background()
             audit.monthly_background()
+            logos.background()
         except Exception:  # noqa: BLE001
             pass
         await asyncio.sleep(4 * 60)
@@ -84,6 +85,7 @@ app.include_router(offsets.router)
 app.include_router(banking.router)
 app.include_router(audit.router)
 app.include_router(learn.router)
+app.include_router(logos.router)
 app.include_router(konten.router)
 app.include_router(notes.router)
 app.include_router(mandate.router)

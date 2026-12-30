@@ -405,6 +405,9 @@ Grundlage ist der Kontoauszug des Hauptkontos (CAMT/CSV). Derselbe Upload füllt
 - **Spielraum:** der tiefste voraussichtliche Kontostand bis Periodenende minus Puffer. Er ergibt sich aus Kontostand
   plus erwarteten Eingängen minus erwarteten Fixkosten, tagesgenau gerechnet. Angezeigt werden auch der Betrag
   pro Tag und „frei nach Budgets“.
+- **Firmensymbole** (Einstellungen → Firmensymbole): bekannte Firmen erkennt die App selbst und lädt das Symbol einmal von der
+  Website der Firma in die eigene Datenbank. Auf Wunsch findet die KI per Websuche die Website neuer Firmen, dafür gehen nur
+  Firmennamen raus. Alternativ Website eintragen oder Bild hochladen.
 - **Dispo-Rahmen** (Einstellungen → Planung): zählt nie als verfügbares Geld. Er stuft die Warnungen ab (Puffer angegriffen, Konto
   rutscht in den Dispo, Dispo reicht nicht) samt Push. Die Budget-Seite zeigt je Monat den tiefsten Stand und die Tage im Minus.
 - Regelmäßige Zahlungen, die keine sind (z. B. einzelne Ausgleiche), lassen sich in der Vorschau ausblenden.

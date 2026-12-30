@@ -22,7 +22,7 @@ SUPER_ONLY = ("/admin/users", "/admin/settings", "/admin/whatsapp", "/admin/mail
 # Rolle „Online-Banking“: NUR diese Adressen, alles andere ist gesperrt (auch neue Seiten, bis sie hier stehen)
 _BANKING_GET = re.compile("|".join((
     r"/admin/finanzen", r"/admin/finanzen/(umsaetze|umsaetze\.csv|monat|budget|limits|zahlung|freigabe)",
-    r"/admin/finanzen/konto(/[A-Za-z0-9]+)?", r"/admin/finanzen/kommentare", r"/admin/finanzen/lastschriften", r"/admin/finanzen/gegenrechnen/\d+", r"/admin/reserves",
+    r"/admin/finanzen/konto(/[A-Za-z0-9]+)?", r"/admin/finanzen/kommentare", r"/admin/finanzen/lastschriften", r"/admin/finanzen/gegenrechnen/\d+", r"/admin/finanzen/symbol/\d+", r"/admin/reserves",
     r"/admin/bank/job/\d+/poll", r"/account(/2fa)?", r"/api/push/config")))
 _BANKING_POST = re.compile("|".join((
     r"/admin/finanzen/(txn|gegenrechnen|budget|kommentar|lastschriften)/\d+", r"/admin/finanzen/kommentare/\d+/delete", r"/admin/finanzen/limits", r"/admin/finanzen/erwartet",

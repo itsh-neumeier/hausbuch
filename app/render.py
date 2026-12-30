@@ -66,6 +66,13 @@ def _acct_name(iban: str, fallback: str = "") -> str:
 
 
 templates.env.globals["acct_name"] = _acct_name
+def _logo(name: str) -> str:
+    from .logos import url
+
+    return url(name)
+
+
+templates.env.globals["logo"] = _logo
 templates.env.globals["app_version"] = (os.getenv("APP_VERSION") or "dev")[:7]
 
 

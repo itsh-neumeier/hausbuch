@@ -5,7 +5,9 @@
 {% for r in rows %}{% set t = r.t %}
 <details class="tx" id="t{{ t.id }}">
   <summary>
-    <span class="tx-ic{{ ' is-ec' if r.card and not r.internal }}" {% if r.cat %}style="--c:{{ r.cat.color }}"{% endif %}>{% if r.internal %}{{ icon('swap', 18) }}{% elif r.card %}{{ icon('card', 20) }}{% else %}{{ r.title.strip()[:1]|upper }}{% endif %}</span>
+    {% set lg = '' if r.internal else logo(r.title) or logo(t|payee) %}
+    {% if lg %}<span class="tx-ic has-logo"><img src="{{ lg }}" alt="" loading="lazy" width="28" height="28">{% if r.card %}<i class="ec-badge">{{ icon('card', 13) }}</i>{% endif %}</span>
+    {% else %}<span class="tx-ic{{ ' is-ec' if r.card and not r.internal }}" {% if r.cat %}style="--c:{{ r.cat.color }}"{% endif %}>{% if r.internal %}{{ icon('swap', 18) }}{% elif r.card %}{{ icon('card', 20) }}{% else %}{{ r.title.strip()[:1]|upper }}{% endif %}</span>{% endif %}
     <span class="tx-main"><b>{{ r.title }}</b>
       <span class="tx-sub">{% if not single %}<span>{{ r.account }}</span>{% endif %}
         {% if r.card %}<span class="tx-card">{{ ('Karte ' ~ r.mandate.name if r.mandate.name else r.mandate.card) if r.mandate and r.mandate.card else 'Karte' }}</span>{% endif %}

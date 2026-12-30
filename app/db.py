@@ -235,6 +235,28 @@ class FinMemory(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
 
+class Logo(Base):
+    """Empfänger (normalisiert) → Website der Firma für das Symbol; leer = KI fand keine."""
+
+    __tablename__ = "logos"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(120), default="", unique=True)
+    name: Mapped[str] = mapped_column(String(200), default="")
+    domain: Mapped[str] = mapped_column(String(140), default="")  # oder „upload:<Empfänger>“
+    source: Mapped[str] = mapped_column(String(10), default="")  # hand | ki
+
+
+class LogoImage(Base):
+    """Symbol einer Firma, von ihrer Website geladen oder hochgeladen (PNG, höchstens 96 px)."""
+
+    __tablename__ = "logo_images"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    domain: Mapped[str] = mapped_column(String(140), default="", unique=True)
+    image: Mapped[Optional[bytes]] = mapped_column(LargeBinary, nullable=True)
+    error: Mapped[str] = mapped_column(String(120), default="")
+    fetched_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+
 class AuditReport(Base):
     """Kassenprüfung: Regelprüfung der App + (optional) Bewertung durch ein KI-Modell mit pseudonymisierten Daten."""
 
@@ -741,6 +763,10 @@ SETTING_DEFAULTS = {
     "fin_cycle": "gehalt",  # gehalt (von Gehalt zu Gehalt) | monat (Kalendermonat)
     "fin_day": "25",  # Gehaltstag: kommt das Gehalt wegen Wochenende/Feiertag früher, beginnt der Monat mit dem Eingang
     "fin_buffer": "100",  # Sicherheitspuffer in €
+    "fin_logos": "1",  # Firmensymbole von den Websites laden
+    "fin_logo_ai": "0",  # unbekannte Firmen per KI/Websuche finden (nur Firmennamen)
+    "fin_logo_ai_day": "",
+    "fin_logo_msg": "",
     "fin_dispo": "0",  # eingeräumter Dispo des Hauptkontos in € (nur für Warnungen, zählt nie als verfügbar)
     "fin_not_expected": "[]",  # ausgeblendete regelmäßige Zahlungen (Schlüssel, JSON)
     "fin_seeded": "",

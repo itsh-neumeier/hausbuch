@@ -5,7 +5,7 @@
 {% set me_ = request.state.user %}
 {% set fin_bank = request.state.auth_enabled and me_ and me_.is_banking %}
 {% set fin_super = not request.state.auth_enabled or (me_ and (me_.is_super or me_.is_banking)) %}
-{% set fin_set = fp.startswith(('/admin/bank', '/admin/finanzen/lernen', '/admin/finanzen/einstellungen')) %}
+{% set fin_set = fp.startswith(('/admin/bank', '/admin/finanzen/lernen', '/admin/finanzen/symbole', '/admin/finanzen/einstellungen')) %}
 {% set tabs = [('/admin/finanzen', 'Übersicht', 'home', fp == '/admin/finanzen'),
   ('/admin/finanzen/umsaetze', 'Umsätze', 'list', fp.startswith(('/admin/finanzen/umsaetze', '/admin/finanzen/konto', '/admin/finanzen/kommentare', '/admin/finanzen/lastschriften', '/admin/finanzen/gegenrechnen'))),
   ('/admin/finanzen/zahlung', 'Zahlungen', 'send', fp.startswith(('/admin/finanzen/zahlung', '/admin/finanzen/freigabe'))),
@@ -39,6 +39,7 @@
 <nav class="f-sub" aria-label="Einstellungen">
   <a href="/admin/bank" class="{{ 'on' if fp.startswith('/admin/bank') }}">Bankzugang &amp; Konten</a>
   <a href="/admin/finanzen/lernen" class="{{ 'on' if fp.startswith('/admin/finanzen/lernen') }}">Kategorien</a>
+  <a href="/admin/finanzen/symbole" class="{{ 'on' if fp.startswith('/admin/finanzen/symbole') }}">Firmensymbole</a>
   <a href="/admin/finanzen/einstellungen" class="{{ 'on' if fp.startswith('/admin/finanzen/einstellungen') }}">Planung &amp; Kontoauszug</a>
 </nav>
 {% endif %}
