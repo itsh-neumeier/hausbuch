@@ -159,3 +159,30 @@ def test_salary_never_becomes_a_negative_expense():
             learn.remember(s, learn.name_key(one(1500.0)), next(k.id for k in m.cats if k.name == "Gehalt"), "hand")
             s.commit()
             assert Matcher(s).category(one(1500.0)).name == "Gehalt"
+
+
+def test_same_payee_pays_salary_and_collects_fees():
+    """Arbeitgeber mit eigener Kita: Gehalt und Beitrag tragen denselben Namen und bleiben getrennt zugeordnet."""
+    from app.finance import Matcher
+
+    name = "Sozialwerk Beispielstadt"
+    with TestClient(app) as c:
+        _import(c, [x for m in ("08", "09", "10") for x in (tx(f"2026-{m}-29", 1500.0, name, "VERGUETUNG"), tx(f"2026-{m}-03", -180.0, name, "BEITRAG"))])
+        with SessionLocal() as s:
+            ids = {k.name: k.id for k in s.query(FinCategory)}
+            pay, fee = (s.query(FinTxn).filter(FinTxn.name == name, FinTxn.amount == a).first().id for a in (1500.0, -180.0))
+        got = lambda: [{k.name if (k := m.category(t)) else None for t in s.query(FinTxn).filter(FinTxn.name == name, FinTxn.amount == a)}  # noqa: E731
+                       for s in [SessionLocal()] for m in [Matcher(s)] for a in (1500.0, -180.0)]
+        send = lambda tid, cat: c.post(f"/admin/finanzen/txn/{tid}", data={"category": str(ids[cat]), "remember": "1"}).text  # noqa: E731
+        assert "gemerkt (für Ausgaben)" in send(fee, "Kinder")
+        assert got() == [{None}, {"Kinder"}]  # Gehalt zählt ohne Kategorie als Einnahme
+        assert "gemerkt (für Eingänge)" in send(pay, "Gehalt")
+        assert got() == [{"Gehalt"}, {"Kinder"}]
+        send(fee, "Lebensmittel")  # neue Entscheidung ersetzt nur die Ausgaben-Seite
+        assert got() == [{"Gehalt"}, {"Lebensmittel"}]
+        with SessionLocal() as s:  # auch der Lernspeicher gilt nur in seiner Richtung
+            for k in s.query(FinCategory):
+                k.rules = k.rules.replace("SOZIALWERK BEISPIELSTADT", "")
+            learn.remember(s, learn.name_key(s.get(FinTxn, pay)), ids["Gehalt"], "lern")
+            s.commit()
+        assert got() == [{"Gehalt"}, {None}]

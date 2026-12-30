@@ -165,9 +165,16 @@ class Matcher:
         return self._net.get(name_key(t), t.amount) > 0
 
     def learned(self, t: FinTxn, cid: Optional[int]) -> Optional[FinCategory]:
-        """Gelernte Kategorie; ein Eingang wie das Gehalt wird dadurch nie zur (negativen) Ausgabe."""
+        """Gelernte Kategorie, wenn sie zur Richtung des Umsatzes passt."""
         c = self.by_id.get(cid) if cid else None
-        return None if c is not None and c.kind in ("variabel", "fix") and self.is_income(t) else c
+        return c if c is not None and self.fits(c, t) else None
+
+    def fits(self, c: FinCategory, t: FinTxn) -> bool:
+        """Derselbe Empfänger kann Gehalt zahlen und Beiträge einziehen (Arbeitgeber mit eigener Kita): Einnahme-Kategorien
+        gelten nur für Eingänge, Ausgaben-Kategorien für Ausgaben und Erstattungen, nicht für das Gehalt."""
+        if c.kind == "einnahme":
+            return (t.amount or 0) >= 0
+        return c.kind not in ("variabel", "fix") or not self.is_income(t)
 
     def category(self, t: FinTxn) -> Optional[FinCategory]:
         if t.category_id and t.category_id in self.by_id:
@@ -187,6 +194,8 @@ class Matcher:
         services = set(payee.SERVICES)
         best, best_len = None, 0
         for c, rules in self.rules:
+            if not self.fits(c, t):
+                continue
             for r in rules:
                 if r.field not in ("name", "purpose") or services & set(r.text.split()):
                     continue
@@ -208,7 +217,7 @@ class Matcher:
             return self.reserve_cat
         best, best_len, internal = None, 0, self.internal(t)
         for c, rules in self.rules:
-            if c.kind == "einnahme" and (t.amount or 0) < 0:
+            if c is not self.reserve_cat and not internal and not self.fits(c, t):
                 continue  # z. B. „Entgeltabrechnung“ der Bank ist kein Gehalt
             for r in rules:
                 if internal and r.field == "name" and set(r.text.split()) <= self.holder:
@@ -792,14 +801,14 @@ async def finance_txn(request: Request, tid: int, s: Session = Depends(get_sessi
         if rule:
             words = norm(rule).strip()
             for other in s.query(FinCategory).filter(FinCategory.id != cat.id):  # letzte Entscheidung gilt
-                if any(r.field == "name" and r.text == words for r in parse_rules(other.rules)):
+                if (other.kind == "einnahme") == (cat.kind == "einnahme") and any(r.field == "name" and r.text == words for r in parse_rules(other.rules)):
                     other.rules = ", ".join(x.strip() for x in re.split(r"[,\n;]", other.rules)
                                             if x.strip() and norm(x).strip() != words)
             t.category_id = None  # künftig per Regel
             s.flush()
             if (hit := Matcher(s).category(t)) is None or hit.id != cat.id:
                 t.category_id = cat.id  # eine genauere Regel greift: diesen Umsatz trotzdem fest zuordnen
-            msg += f" · Regel „{rule}“ gemerkt"
+            msg += f" · Regel „{rule}“ gemerkt (für {'Eingänge' if cat.kind == 'einnahme' else 'Ausgaben'})"
     s.commit()
     back = str(form.get("back", ""))
     if not back.startswith("/admin/finanzen") or "//" in back:
