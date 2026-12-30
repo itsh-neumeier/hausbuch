@@ -5,6 +5,7 @@ Statusbericht (pain.002), oft erst auf Nachfrage, und verlangt den Auftrag danac
 Bestätigung (Rückmeldung 3945). Ohne diesen Schritt wird nichts ausgeführt."""
 from __future__ import annotations
 
+import re
 import xml.etree.ElementTree as ET
 from types import SimpleNamespace
 
@@ -49,13 +50,30 @@ def _refuse_errors(response) -> None:
         raise PaymentNotReleased("Bank hat den Auftrag abgelehnt: " + _texts(bad)[:400])
 
 
-def read_report(data: bytes) -> tuple[list[str], list[str]]:
-    """pain.002 → (Prüfergebnisse, bei der Bank hinterlegte abweichende Namen)."""
+def read_report(data: bytes) -> tuple[list[str], list[str], list[str], str]:
+    """pain.002 → (Prüfergebnisse, bei der Bank hinterlegte abweichende Namen, Gründe, Hinweistext der Bank).
+
+    Die Bank liefert alles in ``AddtlInf``: den Hinweistext in Stücken zu je rund 100 Zeichen mit vorangestelltem
+    Ergebnis („RVNA …“), sonst bei Teilübereinstimmung den hinterlegten Namen, bei den übrigen den Grund."""
     root = ET.fromstring(data)
     name = lambda el: el.tag.rsplit("}", 1)[-1]  # noqa: E731
     found = lambda *tags: [(el.text or "").strip() for el in root.iter() if name(el) in tags and (el.text or "").strip()]  # noqa: E731
     states = found("TxSts") or found("PmtInfSts") or found("GrpSts")
-    return states, list(dict.fromkeys(found("AddtlInf")))
+    names, reasons, pieces = [], [], {}
+    for block in root.iter():
+        if name(block) not in ("OrgnlGrpInfAndSts", "OrgnlPmtInfAndSts", "TxInfAndSts"):
+            continue
+        state = next(((el.text or "").strip() for el in block if name(el) in ("TxSts", "PmtInfSts", "GrpSts")), "")
+        for info in (x for el in block if name(el) == "StsRsnInf" for x in el.iter() if name(x) == "AddtlInf"):
+            text = info.text or ""
+            if m := re.match(r"\s*(RCVC|RVMC|RVNM|RVNA|PDNG) ?", text):
+                pieces.setdefault(m[1], [])
+                if text[m.end():] not in pieces[m[1]]:
+                    pieces[m[1]].append(text[m.end():])
+            elif text.strip():
+                (names if state == "RVMC" else reasons).append(text.strip())
+    notice = " ".join(" ".join("".join(v).split()) for v in pieces.values())
+    return states, list(dict.fromkeys(names)), list(dict.fromkeys(reasons)), notice
 
 
 class PayClient(FinTS3PinTanClient):
@@ -108,10 +126,12 @@ class PayClient(FinTS3PinTanClient):
             names = [str(order.single.close_match_name)] if order.single.close_match_name else []
         for data in order.reports:
             try:
-                st, nm = read_report(data)
+                st, nm, why, notice = read_report(data)
             except ET.ParseError:
-                st, nm = [""], []
+                st, nm, why, notice = [""], [], [], ""
             states, names = states + st, names + nm
+            reason = reason or ", ".join(why)[:300]
+            order.notice = order.notice or notice
         match = bool(states) and all(x == MATCH for x in states)
         worst = MATCH if match else next((x for x in WORST if x in states and x != MATCH), "RVNA")
 
@@ -127,7 +147,7 @@ class PayClient(FinTS3PinTanClient):
             raise PaymentNotReleased("Die Bank hat den Auftrag nicht zur Freigabe angenommen, er wurde nicht ausgeführt: "
                                      + _texts(_all(order.response))[:400])
         ask = NeedVOPResponse(SimpleNamespace(vop_id=order.vop_id, vop_single_result=SimpleNamespace(
-            result=worst, close_match_name=", ".join(names)[:300], na_reason=reason)), order.command_seg, order.resume)
+            result=worst, close_match_name=", ".join(dict.fromkeys(names))[:300], na_reason=reason)), order.command_seg, order.resume)
         ask.notice, ask.count = order.notice, len(states)
         return self.approve_vop_response(ask) if match else ask
 

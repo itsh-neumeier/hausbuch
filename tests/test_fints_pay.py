@@ -121,4 +121,17 @@ def test_never_reports_success_without_release(codes):
 def test_execution_without_tan_and_report_reader():
     c = client([({"HKVPP": ["3091"], "HKCCM": ["0020"], "HKTAN": ["3076"]}, [HIVPP1()])])
     assert isinstance(submit(c), TransactionResponse)
-    assert read_report(report("RCVC", "RVNM", name="Erika")) == (["RCVC", "RVNM"], ["Erika"])
+    assert read_report(report("RCVC", "RVNM", name="Erika")) == (["RCVC", "RVNM"], [], ["Erika"], "")
+
+
+def test_bank_notice_in_pieces_is_not_shown_as_name():
+    """Sparkonto als Empfänger: Hinweistext kommt zerlegt mit vorangestelltem Ergebnis, dazu der Grund."""
+    infos = "".join(f"<AddtlInf>{x}</AddtlInf>" for x in ("RVNA Wenn Sie zustimmen, kann der Überweisungsbetra",
+                                                          "RVNA g auf ein anderes Konto gehen", "RVNA ."))
+    tx = "<TxInfAndSts><TxSts>RVNA</TxSts><StsRsnInf><AddtlInf>Empfängerkonto ist kein Zahlungsverkehrskonto</AddtlInf></StsRsnInf></TxInfAndSts>"
+    data = REPORT.format(g=f"RVNA</GrpSts><StsRsnInf>{infos}</StsRsnInf><GrpSts>RVNA", tx=tx * 7).encode()
+    c = client([({"HKVPP": ["3090"], "HKTAN": ["3945"]}, [HIVPP1(vop_id=b"V", payment_status_report=data)])])
+    r = submit(c)
+    one = r.vop_result.vop_single_result
+    assert (one.result, one.close_match_name, one.na_reason) == ("RVNA", "", "Empfängerkonto ist kein Zahlungsverkehrskonto")
+    assert r.notice == "Wenn Sie zustimmen, kann der Überweisungsbetrag auf ein anderes Konto gehen."
