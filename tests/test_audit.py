@@ -6,7 +6,7 @@ from datetime import date
 import httpx
 from fastapi.testclient import TestClient
 
-from app import audit
+from app import ai, audit
 from app.db import AuditReport, Building, ReserveEntry, ReservePlan, SessionLocal
 from app.main import app
 from tests.test_finance import camt_named, tx
@@ -57,7 +57,7 @@ def test_preview_is_pseudonymized_and_rules_run():
         assert "Prüfung/Wartung" in pre and "&#34;T-" in pre and "&#34;E-" in pre
         # ohne Schlüssel: nur Regelprüfung
         r = c.post("/admin/pruefung/run", data={})
-        assert "Kein OpenAI-API-Schlüssel" in r.text and "Topf im Minus" in r.text
+        assert "Kein KI-Zugang" in r.text and "Topf im Minus" in r.text
         assert "Töpfe und Kontostand passen nicht zusammen" in r.text  # 500 € Konto vs. 390 € Töpfe
         assert "HU-AU FUER BA-AT9314" in r.text  # in der App mit echtem Namen
         assert "betrifft: T-" not in r.text and "betrifft: G-" not in r.text
@@ -79,11 +79,11 @@ def test_ai_answer_is_mapped_back(monkeypatch):
                                                            "text": __import__("json").dumps(answer)}]}]}
         return httpx.Response(200, json=out, request=httpx.Request("POST", url))
 
-    monkeypatch.setattr(audit.httpx, "post", fake_post)
+    monkeypatch.setattr(ai.httpx, "post", fake_post)
     with TestClient(app) as c:
         _setup(c)
-        r = c.post("/admin/pruefung/settings", data={"openai_key": "sk-test-1234567890", "openai_model": "gpt-5.6"})
-        assert "Gespeichert" in r.text and "sk-test" not in c.get("/admin/pruefung").text  # Schlüssel nie angezeigt
+        r = c.post("/admin/pruefung/ki", data={"provider": "openai", "key": "sk-test-1234567890", "model": "gpt-5.6", "uses": "pruefung"})
+        assert "OpenAI gespeichert" in r.text and "sk-test" not in r.text  # Schlüssel nie angezeigt
         r = c.post("/admin/pruefung/run", data={})
         body = json.dumps(sent["body"], ensure_ascii=False)
         assert sent["url"].endswith("/responses") and sent["body"]["store"] is False and sent["auth"] == "Bearer sk-test-1234567890"
@@ -95,8 +95,8 @@ def test_ai_answer_is_mapped_back(monkeypatch):
         assert "-30,00 €" in r.text and "KI: gpt-5.6" in r.text
         with SessionLocal() as s:
             rep = s.query(AuditReport).one()
-            ai = [f for f in rep.findings if f["quelle"] == "KI"][0]
-            assert ai["werte"][0]["betrag"] == -30.0 and rep.verdict == "kritisch"
+            hit = [f for f in rep.findings if f["quelle"] == "KI"][0]
+            assert hit["werte"][0]["betrag"] == -30.0 and rep.verdict == "kritisch"
             rid = rep.id
         # erledigt abhaken
         c.post(f"/admin/pruefung/{rid}/done", data={"i": "0"})
@@ -106,7 +106,7 @@ def test_ai_answer_is_mapped_back(monkeypatch):
 
 def test_leak_check_blocks_sending(monkeypatch):
     calls = []
-    monkeypatch.setattr(audit.httpx, "post", lambda *a, **k: calls.append(1))
+    monkeypatch.setattr(ai.httpx, "post", lambda *a, **k: calls.append(1))
     real_collect = audit.collect
 
     def leaky(s, p):
@@ -117,7 +117,7 @@ def test_leak_check_blocks_sending(monkeypatch):
     monkeypatch.setattr(audit, "collect", leaky)
     with TestClient(app) as c:
         _setup(c)
-        c.post("/admin/pruefung/settings", data={"openai_key": "sk-test-1234567890"})
+        c.post("/admin/pruefung/ki", data={"provider": "openai", "key": "sk-test-1234567890", "uses": "pruefung"})
         r = c.post("/admin/pruefung/run", data={})
         assert "Datenschutzprüfung" in r.text and "nicht gesendet" in r.text and not calls
 
@@ -147,18 +147,17 @@ def test_free_tier_model_test_picks_working_cheap_model(monkeypatch):
         if json["model"] == "gpt-5.6-mini":
             return httpx.Response(429, json={"error": {"code": "insufficient_quota", "message": "quota"}},
                                   request=httpx.Request("POST", url))
-        return httpx.Response(200, json={"output": []}, request=httpx.Request("POST", url))
+        return httpx.Response(200, json={"output": [{"content": [{"type": "output_text", "text": '{"ok": true}'}]}]}, request=httpx.Request("POST", url))
 
-    monkeypatch.setattr(audit.httpx, "get", fake_get)
-    monkeypatch.setattr(audit.httpx, "post", fake_post)
+    monkeypatch.setattr(ai.httpx, "get", fake_get)
+    monkeypatch.setattr(ai.httpx, "post", fake_post)
     with TestClient(app) as c:
-        r = c.post("/admin/pruefung/settings", data={"openai_key": "sk-free-123456", "openai_model": "gpt-5.6",
-                                                     "test": "1"})
-        assert "für deinen Zugang nicht freigegeben" in r.text and "„gpt-4.1-mini“ eingestellt" in r.text
+        r = c.post("/admin/pruefung/ki", data={"provider": "openai", "key": "sk-free-123456", "model": "gpt-5.6", "test": "1"})
+        assert "für diesen Zugang nicht freigegeben" in r.text and "„gpt-4.1-mini“ eingestellt" in r.text
         assert tried == ["gpt-5.6", "gpt-5.6-mini", "gpt-4.1-mini"]
         assert 'value="gpt-4.1-mini"' in r.text and '<option value="gpt-5.6-nano">' in r.text
-    assert "Kontingent aufgebraucht" in audit.explain_error(429, {"error": {"code": "insufficient_quota"}})
-    assert "zu viele Anfragen" in audit.explain_error(429, {"error": {"code": "rate_limit_exceeded"}})
+    assert "Kontingent aufgebraucht" in ai.explain("openai", 429, {"error": {"code": "insufficient_quota"}})
+    assert "zu viele Anfragen" in ai.explain("openai", 429, {"error": {"code": "rate_limit_exceeded"}})
 
 
 def test_actions_fill_negative_pot_and_assign_difference():

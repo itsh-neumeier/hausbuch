@@ -5,7 +5,7 @@
 2. Lernmodell (Naive Bayes): lernt aus allen bereits kategorisierten Umsätzen (von Hand, per Regel, Lernspeicher)
    über Empfänger, Wörter im Verwendungszweck, IBAN, Richtung und Betragsgröße und schlägt für offene Umsätze eine
    Kategorie mit Wahrscheinlichkeit vor. Bestätigte Vorschläge landen im Lernspeicher.
-3. KI-Kategorisierung (OpenAI, optional): nur für Empfänger, die das Lernmodell nicht sicher kennt. Es gehen nur
+3. KI-Kategorisierung (optional): nur für Empfänger, die das Lernmodell nicht sicher kennt. Es gehen nur
    Händlernamen raus – keine Beträge, Daten, IBANs, Verwendungszwecke und keine Namen von Personen.
 """
 
@@ -19,7 +19,6 @@ from collections import Counter, defaultdict
 from datetime import date, timedelta
 from typing import Optional
 
-import httpx
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
@@ -188,10 +187,16 @@ def persons(s: Session) -> set[str]:
     return words
 
 
+def has_person(text: str, person_words: set[str]) -> bool:
+    """Enthält der Text einen Personennamen, auch als Wortteil („Musterbau“ bei Familie Muster)?"""
+    n = norm(text)
+    return any(w in n for w in person_words)
+
+
 def is_merchant(name: str, person_words: set[str]) -> bool:
     """Nur Firmen/Händler an die KI – keine Personen (konservativ: im Zweifel nicht senden)."""
     n = norm(name)
-    if not n or set(n.split()) & person_words:
+    if not n or has_person(n, person_words):
         return False
     if COMPANY.search(n):
         return True
@@ -236,11 +241,10 @@ def candidates(s: Session, matcher, days: int = 180) -> tuple[list[dict], list[s
 
 
 def ai_categorize(s: Session, matcher) -> tuple[list[dict], list[str]]:
-    from . import audit
+    from . import ai
 
-    key = audit.api_key(s)
-    if not key:
-        raise audit.AuditError("Kein OpenAI-API-Schlüssel (unter Kassenprüfung → Einstellungen).")
+    if not ai.available(s, "kategorien"):
+        raise ai.AiError("Kein KI-Zugang für „Kategorien vorschlagen“ hinterlegt (Finanzen → Einstellungen → KI-Zugänge).")
     send, skipped = candidates(s, matcher)
     if not send:
         return [], skipped
@@ -250,16 +254,15 @@ def ai_categorize(s: Session, matcher) -> tuple[list[dict], list[str]]:
     for c in matcher.cats:
         if c.kind == "ignorieren":
             continue
-        label = c.name if (c.name in defaults or not set(norm(c.name).split()) & pw) else f"Kategorie {c.id}"
+        label = c.name if (c.name in defaults or not has_person(c.name, pw)) else f"Kategorie {c.id}"
         cats[label] = c.id
     ids = {f"H-{secrets.randbelow(900) + 100}{i}": g for i, g in enumerate(send)}
     payload = {"kategorien": [{"name": n, "art": next(c.kind for c in matcher.cats if c.id == cid)} for n, cid in cats.items()],
                "empfaenger": [{"id": i, "name": sanitize(g["name"]),
                                "richtung": "ausgabe" if g["out"] >= g["in"] else "eingang", "anzahl": g["n"]}
                               for i, g in ids.items()]}
-    leaks = [w for w in pw if w in json.dumps(payload, ensure_ascii=False).upper()]
-    if leaks:
-        raise audit.AuditError("Datenschutzprüfung: Personennamen in der Anfrage – nicht gesendet.")
+    if any(has_person(n, pw) for n in [*(e["name"] for e in payload["empfaenger"]), *(n for n in cats if n not in defaults)]):
+        raise ai.AiError("Datenschutzprüfung: Personennamen in der Anfrage – nicht gesendet.")
     schema = {"type": "object", "additionalProperties": False, "required": ["zuordnungen"],
               "properties": {"zuordnungen": {"type": "array", "items": {
                   "type": "object", "additionalProperties": False, "required": ["id", "kategorie", "sicher"],
@@ -268,23 +271,9 @@ def ai_categorize(s: Session, matcher) -> tuple[list[dict], list[str]]:
                                  "sicher": {"type": "number"}}}}}}
     system = ("Ordne Empfänger von Kontoumsätzen eines deutschen Privathaushalts den vorgegebenen Kategorien zu. "
               "Nutze nur die Kategorienamen aus der Liste; wenn unsicher, „unklar“. „sicher“ = Wahrscheinlichkeit 0–1.")
-    body = {"model": audit.model_name(s), "store": False,
-            "input": [{"role": "system", "content": system}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
-            "text": {"format": {"type": "json_schema", "name": "kategorien", "strict": True, "schema": schema}}}
-    try:
-        r = httpx.post(f"{audit.OPENAI_URL}/responses", json=body, timeout=audit.TIMEOUT,
-                       headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
-    except httpx.HTTPError as e:
-        raise audit.AuditError(f"OpenAI nicht erreichbar: {e}") from e
-    data = r.json() if r.content else {}
-    if r.status_code >= 400:
-        raise audit.AuditError(audit.explain_error(r.status_code, data, body["model"]))
-    text = next((c.get("text") for o in data.get("output", []) for c in (o.get("content") or [])
-                 if c.get("type") == "output_text"), None)
-    if not text:
-        raise audit.AuditError("Antwort des Modells enthält keinen Text.")
+    answer, _ = ai.ask(s, "kategorien", system, payload, "kategorien", schema)
     out = []
-    for z in json.loads(text).get("zuordnungen", []):
+    for z in answer.get("zuordnungen", []):
         g = ids.get(z.get("id"))
         if g and z.get("kategorie") in cats:
             out.append({"key": g["key"], "name": g["name"], "n": g["n"], "category_id": cats[z["kategorie"]],
@@ -381,12 +370,12 @@ def learn_forget(mid: int, s: Session = Depends(get_session)):
 
 @router.post("/admin/finanzen/lernen/ki")
 async def learn_ai(request: Request, s: Session = Depends(get_session)):
-    from .audit import AuditError
+    from .ai import AiError
 
     matcher = _matcher(s)
     try:
         out, skipped = ai_categorize(s, matcher)
-    except AuditError as e:
+    except AiError as e:
         return _redirect("/admin/finanzen/lernen", str(e))
     save_settings(s, {"fin_ai_suggestions": json.dumps(out, ensure_ascii=False)})
     msg = f"KI: {len(out)} Vorschläge" + (f" · {len(skipped)} Empfänger nicht gesendet (vermutlich Personen)" if skipped else "")

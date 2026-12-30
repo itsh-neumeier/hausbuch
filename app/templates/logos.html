@@ -19,7 +19,8 @@
   <p class="muted">Bekannte Firmen erkennt Hausbuch selbst. Das Symbol wird einmal von der Website der Firma geladen und hier gespeichert. Neue Empfänger kommen automatisch dazu.</p>
   <label class="check"><input type="checkbox" name="fin_logos" {% if st.fin_logos != '0' %}checked{% endif %}> Symbole automatisch laden</label>
   <label class="check"><input type="checkbox" name="fin_logo_ai" {% if st.fin_logo_ai == '1' %}checked{% endif %} {% if not has_key %}disabled{% endif %}> Unbekannte Firmen per KI und Websuche finden</label>
-  <p class="muted">{% if has_key %}An die KI gehen nur Firmennamen, höchstens 20 am Tag. Personen, Praxen, Beträge, Daten, IBANs und Verwendungszwecke nie.{% else %}Dafür fehlt der OpenAI-Schlüssel, siehe <a href="/admin/pruefung">Prüfung</a>.{% endif %}</p>
+  <p class="muted">{% if has_key %}An die KI gehen nur Firmennamen. Personen, Praxen, Beträge, Daten, IBANs und Verwendungszwecke nie.{% else %}Dafür fehlt ein KI-Zugang mit dem Zweck „Firmensymbole suchen“.{% endif %} <a href="/admin/pruefung/ki">KI-Zugänge und Verbrauch</a></p>
+  {% if has_key %}<label class="lg-max">Höchstens <input type="number" name="fin_logo_ai_max" min="1" max="50" value="{{ ai_max }}"> neue Firmen am Tag</label>{% endif %}
   {% if ask %}<details><summary>Diese Namen würden gesendet ({{ ask|length }})</summary><p>{% for g in ask %}<code>{{ g.name[:40] }}</code>{{ ', ' if not loop.last }}{% endfor %}</p></details>{% endif %}
   {% if st.fin_logo_msg %}<p class="muted">Letzte KI-Suche {{ st.fin_logo_msg }}</p>{% endif %}
   <button>Speichern</button>

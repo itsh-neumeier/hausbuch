@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}KI-Zugänge{% endblock %}
+{% block content %}
+{% set fin_title = 'Einstellungen' %}
+{% include "_fin_head.html" %}
+{% macro fields(r) %}{% set a = r.a if r else none %}
+  <div class="grid">
+    {% if not a %}<div><label>Anbieter</label><select name="provider">{% for k, v in providers.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>{% endif %}
+    <div><label>Bezeichnung</label><input type="text" name="name" value="{{ a.name if a }}" placeholder="z. B. Gemini privat" maxlength="60"></div>
+    <div><label>API-Schlüssel</label><input type="password" name="key" autocomplete="off" {% if r and r.hint %}placeholder="gespeichert {{ r.hint }}"{% endif %} {% if not a %}required{% endif %}></div>
+    <div><label>Modell</label><input type="text" name="model" value="{{ a.model if a }}" placeholder="{{ defaults[a.provider] if a else 'leer = günstiges Standardmodell' }}" autocapitalize="off" {% if r and r.models %}list="mod{{ a.id }}"{% endif %}>
+      {% if r and r.models %}<datalist id="mod{{ a.id }}">{% for m in r.models %}<option value="{{ m }}">{% endfor %}</datalist>{% endif %}</div>
+    {% if a %}<div><label>Reihenfolge</label><input type="number" name="sort" min="0" max="99" value="{{ a.sort }}"></div>{% endif %}
+  </div>
+  <p class="ki-uses"><b>Wofür</b>{% for k, v in uses.items() %}<label class="check"><input type="checkbox" name="uses" value="{{ k }}" {% if not a or k in (a.uses or []) %}checked{% endif %}> {{ v }}</label>{% endfor %}</p>
+{% endmacro %}
+{% macro month(title, m) %}
+<h3>{{ title }}: {{ th(m.tokens) }} Tokens, {{ m.n }} {{ 'Anfrage' if m.n == 1 else 'Anfragen' }}</h3>
+{% if m.rows %}<div class="scroll"><table><tr><th>Zugang</th><th>Zweck</th><th>Modell</th><th class="r">Anfragen</th><th class="r">Eingabe</th><th class="r">Ausgabe</th><th class="r">Websuchen</th><th class="r">Fehler</th></tr>
+{% for u in m.rows %}<tr><td>{{ u.access }}</td><td>{{ u.purpose }}</td><td>{{ u.model }}</td><td class="r">{{ u.n }}</td><td class="r">{{ th(u.in) }}</td><td class="r">{{ th(u.out) }}</td><td class="r">{{ u.web or '–' }}</td><td class="r">{{ u.errors or '–' }}</td></tr>{% endfor %}</table></div>{% endif %}
+{% endmacro %}
+<p class="muted">Je Zugang legst du fest, wofür er benutzt wird. Sind mehrere für denselben Zweck freigegeben, gilt die Reihenfolge: Fällt der erste aus, übernimmt der nächste.</p>
+{% for r in rows %}
+<form method="post" action="/admin/pruefung/ki" class="card" id="ki{{ r.a.id }}">
+  <h2>{{ r.a.name }} <span class="muted">{{ providers[r.a.provider] if providers[r.a.provider] != r.a.name }}{{ ' ausgeschaltet' if not r.a.active }}</span></h2>
+  <input type="hidden" name="id" value="{{ r.a.id }}">
+  {{ fields(r) }}
+  <label class="check"><input type="checkbox" name="active" {% if r.a.active %}checked{% endif %}> Zugang benutzen</label>
+  <div class="inline-actions"><button>Speichern</button><button class="sec" name="test" value="1">Speichern &amp; testen</button>
+    <button class="sec" name="delete" value="1" formnovalidate onclick="return confirm('Diesen Zugang samt Schlüssel löschen?')">Löschen</button></div>
+</form>
+{% endfor %}
+<details class="card" {% if not rows %}open{% endif %}><summary><b>Zugang hinzufügen</b></summary>
+<form method="post" action="/admin/pruefung/ki">
+  {{ fields(none) }}
+  <div class="inline-actions"><button name="test" value="1">Speichern &amp; testen</button></div>
+  <p class="muted">Schlüssel gibt es bei platform.openai.com bzw. aistudio.google.com. Er wird verschlüsselt gespeichert und nie angezeigt. Ein Ausgabenlimit beim Anbieter ist empfehlenswert.</p>
+</form></details>
+<div class="card">
+  <h2>Was geht an die KI?</h2>
+  <ul class="muted">
+    <li><b>Finanzprüfung:</b> pseudonymisierte Zahlen, keine Namen, IBANs oder Verwendungszwecke. <a href="/admin/pruefung?show=vorschau#vorschau">Vorschau</a></li>
+    <li><b>Kategorien vorschlagen:</b> nur Firmennamen und Kategorienamen. <a href="/admin/finanzen/lernen?show=vorschau#ki">Vorschau</a></li>
+    <li><b>Firmensymbole suchen:</b> nur Firmennamen. <a href="/admin/finanzen/symbole">Vorschau</a> OpenAI sucht dafür im Web, Gemini antwortet aus seinem Wissen.</li>
+  </ul>
+</div>
+<div class="card" id="verbrauch">
+  <h2>Verbrauch</h2>
+  {{ month('Dieser Monat', usage.this) }}
+  {{ month('Letzter Monat', usage.last) }}
+  {% if usage.log %}<details><summary>Letzte Anfragen</summary><div class="scroll"><table><tr><th>Zeit</th><th>Zweck</th><th>Zugang</th><th class="r">Tokens</th><th>Ergebnis</th></tr>
+  {% for u in usage.log %}<tr><td>{{ u.at.strftime('%d.%m. %H:%M') }}</td><td>{{ usage.label.get(u.purpose, u.purpose) }}</td><td>{{ u.access }}, {{ u.model }}</td><td class="r">{{ th((u.tokens_in or 0) + (u.tokens_out or 0)) }}</td><td>{{ 'ok' if u.ok else u.error }}</td></tr>{% endfor %}</table></div></details>{% endif %}
+  <p class="muted">Gezählt wird, was die Anbieter je Antwort melden. Was das kostet, zeigt die Abrechnung beim Anbieter.</p>
+</div>
+{% endblock %}

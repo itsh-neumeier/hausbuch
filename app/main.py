@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
-from . import accounts, api, audit, auth, banking, check, hosts, konten, learn, logos, mandate, finance, reserves, branding, scope, invoice_import, mailbox, mailer, notes, notify, offsets, runs, service, start, victron, vrm, wa_cloud, whatsapp
+from . import accounts, ai, api, audit, auth, banking, check, hosts, konten, learn, logos, mandate, finance, reserves, branding, scope, invoice_import, mailbox, mailer, notes, notify, offsets, runs, service, start, victron, vrm, wa_cloud, whatsapp
 from .config import config
 from .db import (Allocation, Billing, Building, FixedCost, IgnoredInvoice, Party, User, SessionLocal, get_session, get_settings,
                  init_db, save_settings)
@@ -54,6 +54,7 @@ async def lifespan(_app):
     init_db()
     with SessionLocal() as s:
         branding.migrate(s)
+        ai.migrate(s)
         konten.backfill(s)
         mandate.sync(s)  # Karten in schon gespeicherten Umsätzen erkennen
         s.commit()
@@ -83,6 +84,7 @@ app.include_router(reserves.router)
 app.include_router(finance.router)
 app.include_router(offsets.router)
 app.include_router(banking.router)
+app.include_router(ai.router)  # vor audit: /admin/pruefung/ki ist keine Prüfungsnummer
 app.include_router(audit.router)
 app.include_router(learn.router)
 app.include_router(logos.router)

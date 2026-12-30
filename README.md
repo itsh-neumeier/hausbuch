@@ -408,6 +408,8 @@ Grundlage ist der Kontoauszug des Hauptkontos (CAMT/CSV). Derselbe Upload füllt
 - **Firmensymbole** (Einstellungen → Firmensymbole): bekannte Firmen erkennt die App selbst und lädt das Symbol einmal von der
   Website der Firma in die eigene Datenbank. Auf Wunsch findet die KI per Websuche die Website neuer Firmen, dafür gehen nur
   Firmennamen raus. Alternativ Website eintragen oder Bild hochladen.
+- **KI-Zugänge** (Einstellungen → KI-Zugänge): mehrere Schlüssel für OpenAI und Google Gemini, je Zugang wählbar für Finanzprüfung,
+  Kategorien und Firmensymbole. Fällt einer aus, übernimmt der nächste. Der Token-Verbrauch wird je Zugang und Zweck protokolliert.
 - **Dispo-Rahmen** (Einstellungen → Planung): zählt nie als verfügbares Geld. Er stuft die Warnungen ab (Puffer angegriffen, Konto
   rutscht in den Dispo, Dispo reicht nicht) samt Push. Die Budget-Seite zeigt je Monat den tiefsten Stand und die Tage im Minus.
 - Regelmäßige Zahlungen, die keine sind (z. B. einzelne Ausgleiche), lassen sich in der Vorschau ausblenden.
@@ -466,7 +468,7 @@ Direkte Verbindung zur Bank (FinTS 3.0, PIN/TAN, z. B. Sparkasse mit S-pushTAN),
 Unter Finanzen → Kassenprüfung (KI) prüft die App Rücklagen, Kontoabgleich, Konto/Spielraum und Budgets.
 - **Regelprüfung in der App:** Topf im Minus, Töpfe vs. Kontostand, zu wenig angesparte Töpfe, nicht zugeordnete
   Umsätze, unbestätigte Aufträge, offene Gutschriften, überschrittene Budgets, drohendes Minus.
-- **Bewertung durch OpenAI** (optional, eigener API-Schlüssel, verschlüsselt gespeichert, Modell einstellbar,
+- **Bewertung durch die KI** (optional, OpenAI oder Gemini, siehe KI-Zugänge,
   Standard `gpt-5-mini`): Die KI bewertet, ergänzt Auffälligkeiten (Ausreißer, Doppelzahlungen, neue Empfänger,
   Preissteigerungen) und schlägt Maßnahmen vor. Die Antwort kommt als festes JSON-Schema zurück.
 - **Pseudonymisiert:** keine IBAN, Namen, Verwendungszwecke, Gebäude- oder Topfnamen. Töpfe, Empfänger, Konten und
@@ -474,7 +476,7 @@ Unter Finanzen → Kassenprüfung (KI) prüft die App Rücklagen, Kontoabgleich,
   Beträge werden mit einem geheimen Faktor verzerrt, Zeitangaben sind relativ. Vor dem Versand prüft die App die
   Anfrage auf echte Namen und IBANs und sendet im Zweifel nicht. Die Antwort wird lokal wieder den echten Töpfen
   und Euro-Beträgen zugeordnet.
-- **Kostenloser OpenAI-Zugang:** „Schlüssel & Modell testen“ probiert das eingetragene Modell mit einer Mini-Anfrage
+- **Kostenloser OpenAI-Zugang:** „Speichern & testen“ unter KI-Zugänge probiert das eingetragene Modell mit einer Mini-Anfrage
   aus. Ist es für den Zugang nicht freigegeben oder ist das Kontingent erschöpft, stellt die App automatisch ein
   günstiges Modell ein, das funktioniert (mini vor nano). Fehler wie „Kontingent aufgebraucht“ oder „zu viele
   Anfragen“ werden verständlich angezeigt. Eine Prüfung ist genau eine Anfrage.
@@ -492,7 +494,7 @@ Unter Finanzen → Kassenprüfung (KI) prüft die App Rücklagen, Kontoabgleich,
   (ab 90 %) lassen sich gesammelt übernehmen.
 - **Lernspeicher:** Übernommene Zuordnungen Empfänger → Kategorie gelten danach automatisch für alle, auch künftigen,
   Umsätze dieses Empfängers. Regeln der Kategorien haben Vorrang. Einträge lassen sich wieder „vergessen“.
-- **KI-Kategorisierung (OpenAI):** nur für Empfänger, die das Modell nicht sicher kennt. Es gehen nur Händler- und
+- **KI-Kategorisierung:** nur für Empfänger, die das Modell nicht sicher kennt. Es gehen nur Händler- und
   Firmennamen (ohne Nummern) und die Kategorienamen raus; keine Beträge, Daten, IBANs oder Verwendungszwecke.
   Empfänger, die wie Personen aussehen, werden nicht gesendet. Vorschau „Was geht raus?“, Übernahme per Haken.
 

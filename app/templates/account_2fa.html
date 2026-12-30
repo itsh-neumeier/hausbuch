@@ -22,11 +22,11 @@
     <button class="sec" formaction="/account/2fa/renew">Neues Handy – neu einrichten</button>
     {% if not required %}<button class="danger" formaction="/account/2fa/disable" onclick="return confirm('Zwei-Faktor-Anmeldung ausschalten?')">Ausschalten</button>{% endif %}
   </form>
-  {% if required %}<p class="muted">Für Verwalter ist die Zwei-Faktor-Anmeldung Pflicht (Einstellung unter Benutzer).</p>{% endif %}
+  {% if required %}<p class="muted">Für Benutzer mit erweiterten Rechten ist die Zwei-Faktor-Anmeldung Pflicht.</p>{% endif %}
 </div>
 {% else %}
 <div class="card" style="max-width:620px">
-  {% if required %}<p><b>Für Verwalter Pflicht:</b> Hausbuch kann Bankaufträge einreichen – deshalb zusätzlich ein Code vom Handy.</p>{% endif %}
+  {% if required %}<p><b>Pflicht für Benutzer mit erweiterten Rechten:</b> Mit diesem Zugang sind Bankaufträge möglich. Deshalb kommt zum Passwort ein Code vom Handy dazu.</p><p class="muted">QR-Code und Schlüssel sind geheim, bitte nicht fotografieren oder weitergeben. <a href="/account/2fa?new=1">Neuen Schlüssel erzeugen</a></p>{% endif %}
   <ol class="steps">
     <li>Authenticator-App installieren (z. B. Google Authenticator, Microsoft Authenticator, Aegis, 2FAS, Bitwarden, 1Password).</li>
     <li>In der App „Konto hinzufügen“ → QR-Code scannen:

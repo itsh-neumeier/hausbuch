@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import io
 import ipaddress
-import json
 import logging
 import re
 import socket
@@ -304,40 +303,19 @@ SYSTEM = ("Du findest zu Firmennamen aus deutschen Kontoumsätzen die offizielle
 
 def ai_domains(s: Session, names: list[str]) -> dict[str, str]:
     """Firmenname → Domain (leer = keine gefunden)."""
-    from . import audit
-    from .learn import persons, sanitize
+    from . import ai
+    from .learn import has_person, persons, sanitize
 
-    api = audit.api_key(s)
-    if not api:
-        raise audit.AuditError("Kein OpenAI-API-Schlüssel (unter Prüfung → Einstellungen).")
     ids = {f"F{i}": n for i, n in enumerate(names, 1)}
     payload = {"firmen": [{"id": i, "name": sanitize(n)} for i, n in ids.items()]}
-    text = json.dumps(payload, ensure_ascii=False)
-    if any(w in text.upper() for w in persons(s)):
-        raise audit.AuditError("Datenschutzprüfung: Personennamen in der Anfrage, nicht gesendet.")
+    pw = persons(s)
+    if any(has_person(f["name"], pw) for f in payload["firmen"]):
+        raise ai.AiError("Datenschutzprüfung: Personennamen in der Anfrage, nicht gesendet.")
     schema = {"type": "object", "additionalProperties": False, "required": ["firmen"], "properties": {"firmen": {"type": "array", "items": {
         "type": "object", "additionalProperties": False, "required": ["id", "domain", "sicher"],
         "properties": {"id": {"type": "string"}, "domain": {"type": "string"}, "sicher": {"type": "number"}}}}}}
-    body = {"model": audit.model_name(s), "store": False, "max_output_tokens": 12000, "tools": [{"type": "web_search"}],
-            "input": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": text}],
-            "text": {"format": {"type": "json_schema", "name": "websites", "strict": True, "schema": schema}}}
-    try:
-        for _ in range(2):
-            r = httpx.post(f"{audit.OPENAI_URL}/responses", json=body, timeout=audit.TIMEOUT,
-                           headers={"Authorization": f"Bearer {api}", "Content-Type": "application/json"})
-            if r.status_code != 400 or "tools" not in body:
-                break
-            del body["tools"]  # Modell ohne Websuche: aus dem Wissen des Modells
-        data = r.json() if r.content else {}
-    except (httpx.HTTPError, ValueError) as e:
-        raise audit.AuditError(f"OpenAI nicht erreichbar: {type(e).__name__}") from e
-    if r.status_code >= 400:
-        raise audit.AuditError(audit.explain_error(r.status_code, data, body["model"]))
-    answer = next((c.get("text") for o in data.get("output", []) for c in (o.get("content") or []) if c.get("type") == "output_text"), None)
-    try:
-        rows = json.loads(answer or "")["firmen"]
-    except (ValueError, KeyError, TypeError) as e:
-        raise audit.AuditError("Antwort des Modells ist unvollständig.") from e
+    answer, _ = ai.ask(s, "symbole", SYSTEM, payload, "websites", schema, web=True, limit=12000)
+    rows = answer.get("firmen") or []
     out = {}
     for z in rows:
         if n := ids.get(z.get("id")):
@@ -346,17 +324,22 @@ def ai_domains(s: Session, names: list[str]) -> dict[str, str]:
     return out
 
 
+def ai_max(st: dict) -> int:
+    raw = str(st.get("fin_logo_ai_max") or "20")
+    return min(max(int(raw), 1), 50) if raw.isdecimal() else 20
+
+
 def tick(s: Session, now: Optional[datetime] = None, manual: bool = False) -> int:
     """Neue Empfänger nachschlagen und fehlende Symbole laden (alle paar Minuten, KI höchstens eine Anfrage am Tag)."""
-    from .audit import AuditError, api_key
+    from . import ai
 
     now = now or datetime.now()
     st, groups = get_settings(s), merchants(s)
     if not groups or st.get("fin_logos") == "0":
         return 0
     mapped = {x.key: x.domain for x in s.query(Logo)}
-    if st.get("fin_logo_ai") == "1" and api_key(s) and (manual or st.get("fin_logo_ai_day") != now.date().isoformat()):
-        ask = [g for g in groups if g["ask"] and g["key"] not in mapped and not known(g["name"])][:20]
+    if st.get("fin_logo_ai") == "1" and ai.available(s, "symbole") and (manual or st.get("fin_logo_ai_day") != now.date().isoformat()):
+        ask = [g for g in groups if g["ask"] and g["key"] not in mapped and not known(g["name"])][:ai_max(st)]
         if ask:
             save_settings(s, {"fin_logo_ai_day": now.date().isoformat()})
             try:
@@ -366,7 +349,7 @@ def tick(s: Session, now: Optional[datetime] = None, manual: bool = False) -> in
                         s.add(Logo(key=g["key"], name=g["name"][:200], domain=found[g["name"]], source="ki"))
                         mapped[g["key"]] = found[g["name"]]
                 msg = f"{now:%d.%m.%Y %H:%M}: {len(ask)} Firmen gesucht, {sum(bool(d) for d in found.values())} gefunden"
-            except AuditError as e:
+            except ai.AiError as e:
                 msg = f"{now:%d.%m.%Y %H:%M}: {e}"
             save_settings(s, {"fin_logo_msg": msg})
             s.commit()
@@ -420,7 +403,7 @@ def image(lid: int, s: Session = Depends(get_session)):
 
 @router.get(PAGE, response_class=HTMLResponse)
 def page(request: Request, s: Session = Depends(get_session)):
-    from .audit import api_key
+    from . import ai
 
     mapped, have = _load(s)
     src = {x.key: x.source for x in s.query(Logo)}
@@ -431,14 +414,15 @@ def page(request: Request, s: Session = Depends(get_session)):
         g.update(domain="" if d.startswith("upload:") else d, url=have.get(d, ""), error=errors.get(d, ""),
                  source={"ki": "KI", "hand": "von Hand"}.get(src.get(g["key"], ""), "bekannt" if d else ""))
         g["next"] = g["ask"] and g["key"] not in mapped and not d
-    return _page(request, "logos.html", st=get_settings(s), has_key=bool(api_key(s)), running=_lock.locked(),
+    return _page(request, "logos.html", st=get_settings(s), has_key=ai.available(s, "symbole"), ai_max=ai_max(get_settings(s)), running=_lock.locked(),
                  done=[g for g in rows if g["url"]], open=[g for g in rows if not g["url"]], ask=[g for g in rows if g["next"]])
 
 
 @router.post(PAGE + "/optionen")
 async def options(request: Request, s: Session = Depends(get_session)):
     form = await request.form()
-    save_settings(s, {"fin_logos": "1" if form.get("fin_logos") else "0", "fin_logo_ai": "1" if form.get("fin_logo_ai") else "0"})
+    save_settings(s, {"fin_logos": "1" if form.get("fin_logos") else "0", "fin_logo_ai": "1" if form.get("fin_logo_ai") else "0",
+                      "fin_logo_ai_max": str(ai_max({"fin_logo_ai_max": str(form.get("fin_logo_ai_max", "")).strip()}))})
     s.commit()
     return _redirect(PAGE, "Gespeichert")
 

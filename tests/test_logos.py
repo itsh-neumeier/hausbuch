@@ -9,8 +9,8 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app import audit, logos
-from app.db import AccountTxn, Logo, LogoImage, Party, SessionLocal, get_settings, save_settings
+from app import ai, logos, secretbox
+from app.db import AccountTxn, AiAccess, AiUsage, Logo, LogoImage, Party, SessionLocal, get_settings, save_settings
 from app.main import app
 
 
@@ -24,7 +24,7 @@ def png(size=128, color=(200, 30, 30, 255), fmt="PNG"):
 def client():
     with TestClient(app) as c:
         with SessionLocal() as s:
-            for m in (AccountTxn, Logo, LogoImage):
+            for m in (AccountTxn, Logo, LogoImage, AiAccess, AiUsage):
                 s.query(m).delete()
             save_settings(s, {"fin_logos": "1", "fin_logo_ai": "0", "fin_logo_ai_day": "", "fin_logo_msg": ""})
             s.commit()
@@ -37,6 +37,12 @@ def add(*names, purpose="Einkauf"):
     with SessionLocal() as s:
         for i, n in enumerate(names):
             s.add(AccountTxn(account_iban="DE1", booking_date=date.today(), amount=-5, name=n, purpose=purpose, digest=f"{n}{i}"))
+        s.commit()
+
+
+def access(uses=("symbole",), provider="openai", name="A", sort=0):
+    with SessionLocal() as s:
+        s.add(AiAccess(name=name, provider=provider, key=secretbox.encrypt("sk-test-1234567890"), model="m-" + name, uses=list(uses), sort=sort))
         s.commit()
 
 
@@ -108,9 +114,9 @@ def test_ai_gets_company_names_only(client, monkeypatch):
     with SessionLocal() as s:
         s.add(Party(name="Familie Musterfrau", building_id=1))
         s.commit()
-    add("Musterfrau Bau GmbH")
+    add("Musterfrau Bau GmbH", "Musterfraubau GmbH")  # Name als Wortteil: auslassen, nicht alles abbrechen
     monkeypatch.setattr(logos, "fetch", lambda d: (logos.to_png(png()), ""))
-    monkeypatch.setattr(audit, "api_key", lambda s: "test")
+    access()
     sent = []
 
     def post(url, json=None, **k):
@@ -120,7 +126,7 @@ def test_ai_gets_company_names_only(client, monkeypatch):
         text = '{"firmen":[{"id":"F1","domain":"https://www.muster-holzbau.de/","sicher":0.95}]}'
         return httpx.Response(200, json={"output": [{"type": "web_search_call"}, {"content": [{"type": "output_text", "text": text}]}]})
 
-    monkeypatch.setattr(logos.httpx, "post", post)
+    monkeypatch.setattr(ai.httpx, "post", post)
     with SessionLocal() as s:
         logos.tick(s)
         assert not sent  # erst nach Freigabe
@@ -136,10 +142,10 @@ def test_ai_gets_company_names_only(client, monkeypatch):
 
 
 def test_ai_answer_is_checked(client, monkeypatch):
-    monkeypatch.setattr(audit, "api_key", lambda s: "test")
+    access()
     rows = [{"id": "F1", "domain": "de.wikipedia.org", "sicher": 1}, {"id": "F2", "domain": "x.de", "sicher": 0.3}, {"id": "F3", "domain": "192.168.0.1", "sicher": 1},
             {"id": "F9", "domain": "y.de", "sicher": 1}]
-    monkeypatch.setattr(logos.httpx, "post", lambda *a, **k: httpx.Response(200, json={"output": [{"content": [{"type": "output_text", "text": json.dumps({"firmen": rows})}]}]}))
+    monkeypatch.setattr(ai.httpx, "post", lambda *a, **k: httpx.Response(200, json={"output": [{"content": [{"type": "output_text", "text": json.dumps({"firmen": rows})}]}]}))
     with SessionLocal() as s:
         assert logos.ai_domains(s, ["A GmbH", "B GmbH", "C GmbH"]) == {"A GmbH": "", "B GmbH": "", "C GmbH": ""}
 

@@ -5,7 +5,7 @@ import json
 import httpx
 from fastapi.testclient import TestClient
 
-from app import learn
+from app import ai, learn
 from app.db import Building, FinCategory, FinMemory, FinTxn, SessionLocal
 from app.main import app
 from tests.test_finance import camt_named, tx
@@ -69,10 +69,10 @@ def test_ai_categorization_sends_only_merchants(monkeypatch):
         out = {"output": [{"type": "message", "content": [{"type": "output_text", "text": __import__("json").dumps({"zuordnungen": z})}]}]}
         return httpx.Response(200, json=out, request=httpx.Request("POST", url))
 
-    monkeypatch.setattr(learn.httpx, "post", fake_post)
+    monkeypatch.setattr(ai.httpx, "post", fake_post)
     with TestClient(app) as c:
         _import(c)
-        c.post("/admin/pruefung/settings", data={"openai_key": "sk-test-1234567890", "openai_model": "gpt-5-mini"})
+        c.post("/admin/pruefung/ki", data={"provider": "openai", "key": "sk-test-1234567890", "uses": "kategorien"})
         page = c.get("/admin/finanzen/lernen?show=vorschau").text
         assert "Spielwelt Huber GmbH" in page and "Max Mustermann" in page.split("Nicht gesendet")[1]
         r = c.post("/admin/finanzen/lernen/ki", data={})
@@ -186,3 +186,8 @@ def test_same_payee_pays_salary_and_collects_fees():
             learn.remember(s, learn.name_key(s.get(FinTxn, pay)), ids["Gehalt"], "lern")
             s.commit()
         assert got() == [{"Gehalt"}, {None}]
+
+
+def test_person_name_inside_company_name():
+    assert not learn.is_merchant("Musterbau GmbH", {"MUSTER"}) and learn.has_person("Autohaus Mustermann", {"MUSTER"})
+    assert learn.is_merchant("Holzbau GmbH", {"MUSTER"})

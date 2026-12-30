@@ -257,6 +257,38 @@ class LogoImage(Base):
     fetched_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
 
+class AiAccess(Base):
+    """KI-Zugang: Anbieter, verschlüsselter Schlüssel, Modell und wofür er benutzt werden darf."""
+
+    __tablename__ = "ai_accesses"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(60), default="")
+    provider: Mapped[str] = mapped_column(String(10), default="openai")  # openai | gemini
+    key: Mapped[str] = mapped_column(Text, default="")  # secretbox
+    model: Mapped[str] = mapped_column(String(60), default="")
+    models: Mapped[str] = mapped_column(Text, default="")  # Modelle des Zugangs (beim Test abgerufen)
+    uses: Mapped[list] = mapped_column(JSON, default=list)  # pruefung | kategorien | symbole
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class AiUsage(Base):
+    """Eine KI-Anfrage: nur Zähler und Ausgang, nie Inhalte."""
+
+    __tablename__ = "ai_usage"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, index=True)
+    access: Mapped[str] = mapped_column(String(60), default="")
+    provider: Mapped[str] = mapped_column(String(10), default="")
+    model: Mapped[str] = mapped_column(String(60), default="")
+    purpose: Mapped[str] = mapped_column(String(20), default="")
+    tokens_in: Mapped[int] = mapped_column(Integer, default=0)
+    tokens_out: Mapped[int] = mapped_column(Integer, default=0)
+    searches: Mapped[int] = mapped_column(Integer, default=0)
+    ok: Mapped[bool] = mapped_column(Boolean, default=True)
+    error: Mapped[str] = mapped_column(String(300), default="")
+
+
 class AuditReport(Base):
     """Kassenprüfung: Regelprüfung der App + (optional) Bewertung durch ein KI-Modell mit pseudonymisierten Daten."""
 
@@ -753,7 +785,7 @@ SETTING_DEFAULTS = {
     # Finanzplanung (Hauptkonto)
     "fin_iban": "",
     "fints_product_id": "",
-    "openai_key": "",  # verschlüsselt (secretbox)
+    "openai_key": "",  # früherer einzelner Schlüssel, wandert beim Start in ai_accesses
     "openai_model": "",
     "openai_models": "",  # Modelle des Zugangs (beim Schlüsseltest abgerufen)
     "audit_monthly": "",
@@ -765,6 +797,7 @@ SETTING_DEFAULTS = {
     "fin_buffer": "100",  # Sicherheitspuffer in €
     "fin_logos": "1",  # Firmensymbole von den Websites laden
     "fin_logo_ai": "0",  # unbekannte Firmen per KI/Websuche finden (nur Firmennamen)
+    "fin_logo_ai_max": "20",  # höchstens so viele Firmen am Tag
     "fin_logo_ai_day": "",
     "fin_logo_msg": "",
     "fin_dispo": "0",  # eingeräumter Dispo des Hauptkontos in € (nur für Warnungen, zählt nie als verfügbar)

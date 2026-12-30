@@ -10,7 +10,7 @@ import json
 import os
 import re
 from collections import Counter
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from . import finance, learn, paket, reserves
 from .accounts import require_admin
 from .api import authenticate
-from .db import (AccountTxn, Allocation, BankAccess, Billing, Building, FixedCost, Logo, LogoImage, ReserveEntry, SelfLoan,
+from .db import (AccountTxn, AiAccess, AiUsage, Allocation, BankAccess, Billing, Building, FixedCost, Logo, LogoImage, ReserveEntry, SelfLoan,
                  SepaExport, get_session, get_settings)
 from .service import for_building
 
@@ -156,6 +156,18 @@ def budget_state(s: Session) -> dict:
             "monate_mit_minus": sum(m["days"] > 0 for m in d["dispo_months"]), "monate_im_verlauf": len(d["dispo_months"])}
 
 
+def ai_state(s: Session) -> dict:
+    """KI-Zugänge ohne Schlüssel und Bezeichnung, Verbrauch der letzten 30 Tage nur als Zähler."""
+    out: dict = {}
+    for u in s.query(AiUsage).filter(AiUsage.at >= datetime.now() - timedelta(days=30)):
+        x = out.setdefault(u.purpose, {"anfragen": 0, "fehler": 0, "tokens": 0})
+        x["anfragen"] += 1
+        x["fehler"] += not u.ok
+        x["tokens"] += (u.tokens_in or 0) + (u.tokens_out or 0)
+    return {"zugaenge": [{"anbieter": a.provider, "modell": a.model, "zwecke": a.uses, "aktiv": a.active} for a in s.query(AiAccess)],
+            "verbrauch_30_tage": out}
+
+
 def logo_state(s: Session) -> dict:
     """Firmensymbole nur als Anzahl, ohne Firmennamen und Internetadressen."""
     st = get_settings(s)
@@ -176,7 +188,8 @@ def report(s: Session, building_ids: list) -> dict:
     return {"version": os.getenv("APP_VERSION", "dev")[:12], "stand": datetime.now().isoformat(timespec="minutes"),
             "heute": date.today().isoformat(), "gebaeude": [building_report(s, b, clean) for b in q],
             "bankauftraege": [] if building_ids else bank_orders(s), "karten": {} if building_ids else cards(s),
-            "budget": {} if building_ids else budget_state(s), "symbole": {} if building_ids else logo_state(s)}
+            "budget": {} if building_ids else budget_state(s), "symbole": {} if building_ids else logo_state(s),
+            "ki": {} if building_ids else ai_state(s)}
 
 
 def _json(data: dict) -> Response:

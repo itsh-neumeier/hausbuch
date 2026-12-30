@@ -5,14 +5,14 @@
 {% set me_ = request.state.user %}
 {% set fin_bank = request.state.auth_enabled and me_ and me_.is_banking %}
 {% set fin_super = not request.state.auth_enabled or (me_ and (me_.is_super or me_.is_banking)) %}
-{% set fin_set = fp.startswith(('/admin/bank', '/admin/finanzen/lernen', '/admin/finanzen/symbole', '/admin/finanzen/einstellungen')) %}
+{% set fin_set = fp.startswith(('/admin/bank', '/admin/finanzen/lernen', '/admin/finanzen/symbole', '/admin/finanzen/einstellungen', '/admin/pruefung/ki')) %}
 {% set tabs = [('/admin/finanzen', 'Übersicht', 'home', fp == '/admin/finanzen'),
   ('/admin/finanzen/umsaetze', 'Umsätze', 'list', fp.startswith(('/admin/finanzen/umsaetze', '/admin/finanzen/konto', '/admin/finanzen/kommentare', '/admin/finanzen/lastschriften', '/admin/finanzen/gegenrechnen'))),
   ('/admin/finanzen/zahlung', 'Zahlungen', 'send', fp.startswith(('/admin/finanzen/zahlung', '/admin/finanzen/freigabe'))),
   ('/admin/reserves', 'Rücklagen', 'pot', fp.startswith('/admin/reserves')),
   ('/admin/finanzen/monat', 'Monat', 'chart', fp.startswith('/admin/finanzen/monat')),
   ('/admin/finanzen/budget', 'Budget', 'save', fp.startswith(('/admin/finanzen/budget', '/admin/finanzen/limits'))),
-  ('/admin/pruefung', 'Prüfung', 'shield', fp.startswith('/admin/pruefung')),
+  ('/admin/pruefung', 'Prüfung', 'shield', fp.startswith('/admin/pruefung') and not fin_set),
   ('/admin/bank', 'Einstellungen', 'gear', fin_set)] %}
 {% if fin_bank %}{% set tabs = tabs[:6] %}{% endif %}
 <div class="f-head">
@@ -40,6 +40,7 @@
   <a href="/admin/bank" class="{{ 'on' if fp.startswith('/admin/bank') }}">Bankzugang &amp; Konten</a>
   <a href="/admin/finanzen/lernen" class="{{ 'on' if fp.startswith('/admin/finanzen/lernen') }}">Kategorien</a>
   <a href="/admin/finanzen/symbole" class="{{ 'on' if fp.startswith('/admin/finanzen/symbole') }}">Firmensymbole</a>
+  <a href="/admin/pruefung/ki" class="{{ 'on' if fp.startswith('/admin/pruefung/ki') }}">KI-Zugänge</a>
   <a href="/admin/finanzen/einstellungen" class="{{ 'on' if fp.startswith('/admin/finanzen/einstellungen') }}">Planung &amp; Kontoauszug</a>
 </nav>
 {% endif %}
