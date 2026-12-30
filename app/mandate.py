@@ -116,6 +116,31 @@ def overview(s: Session) -> list[dict]:
     return sorted(out, key=lambda r: (not r["several"], r["title"].upper(), -(r["last"] or date.min).toordinal()))
 
 
+def is_card(t, m: Optional[Mandate]) -> bool:
+    """Kartenzahlung oder Abhebung: an der Kartennummer erkannt, sonst am Buchungstext der Bank."""
+    return bool(m is not None and m.card) or "KARTENZAHLUNG" in (t.info or "").upper()
+
+
+def card_options(s: Session, iban: str = "") -> list[tuple[str, str]]:
+    """Karten für den Filter der Umsatzliste (Wert, Text); gleich benannte Karten einer Person stehen als ein Eintrag."""
+    cards = [m for m in s.query(Mandate).filter(Mandate.creditor == CARD) if not iban or m.ref.startswith(iban + "#")]
+    groups: dict[str, list] = {}
+    for m in sorted(cards, key=lambda m: (not m.name, m.name.casefold(), m.ref)):
+        groups.setdefault(m.name.casefold() or f"#{m.id}", []).append(m)
+    return [(str(g[0].id), (f"Karte {g[0].name} (" + ", ".join(m.card[6:] for m in g) + ")") if g[0].name else g[0].card)
+            for g in groups.values()]
+
+
+def card_filter(s: Session, value: str):
+    """Filter „ec“ (alle Kartenzahlungen) oder Karten-ID (samt gleich benannter Karten) → Prüfung je Umsatz."""
+    if value == "ec":
+        return is_card
+    m = s.get(Mandate, int(value)) if (value or "").isdigit() else None
+    if m is None or not m.card:
+        return None
+    return lambda _t, x: x is not None and bool(x.card) and (x.id == m.id or bool(m.name) and x.name.casefold() == m.name.casefold())
+
+
 def by_name(rows: list[dict]) -> list[dict]:
     """Benannte Mandate je Name zusammengefasst."""
     groups: dict[str, dict] = {}

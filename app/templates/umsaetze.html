@@ -8,8 +8,8 @@
 {% set single = acct is not none %}
 
 <nav class="f-pills" aria-label="Konto">
-  <a href="/admin/finanzen/umsaetze?{{ {'q': q, 'tage': tage, 'art': art}|urlencode }}" class="{{ 'on' if not acct }}">Alle Konten</a>
-  {% for a in accs %}<a href="/admin/finanzen/konto/{{ a.iban }}?{{ {'q': q, 'tage': tage, 'art': art}|urlencode }}" class="{{ 'on' if acct and a.iban == acct.iban }}">{{ a.name }}</a>{% endfor %}
+  <a href="/admin/finanzen/umsaetze?{{ {'q': q, 'tage': tage, 'art': art, 'karte': karte}|urlencode }}" class="{{ 'on' if not acct }}">Alle Konten</a>
+  {% for a in accs %}<a href="/admin/finanzen/konto/{{ a.iban }}?{{ {'q': q, 'tage': tage, 'art': art, 'karte': karte}|urlencode }}" class="{{ 'on' if acct and a.iban == acct.iban }}">{{ a.name }}</a>{% endfor %}
 </nav>
 
 {% if acct and acct.balance is defined %}
@@ -27,6 +27,10 @@
     {% for v, l in [('30', 'Letzte 30 Tage'), ('90', 'Letzte 90 Tage'), ('365', 'Letztes Jahr'), ('0', 'Gesamter Zeitraum')] %}<option value="{{ v }}" {% if tage == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
     {% if months %}<optgroup label="Monat">{% for v, l in months %}<option value="{{ v }}" {% if tage == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</optgroup>{% endif %}
   </select>
+  {% if cards or karte %}<select name="karte" aria-label="Karte" onchange="this.form.submit()">
+    <option value="">Alle Zahlungsarten</option><option value="ec" {% if karte == 'ec' %}selected{% endif %}>Nur Kartenzahlungen</option>
+    {% for v, l in cards %}<option value="{{ v }}" {% if karte == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
+  </select>{% endif %}
   {% if art %}<input type="hidden" name="art" value="{{ art }}">{% endif %}{% if kat %}<input type="hidden" name="kat" value="{{ kat.id }}">{% endif %}
   <button class="sec">Suchen</button>
   <span class="f-seg">{% for v, l in [('', 'Alle'), ('ein', 'Eingänge'), ('aus', 'Ausgaben'), ('offen', 'Ohne Kategorie')] %}<a href="{{ link(art=v) }}" class="{{ 'on' if art == v }}">{{ l }}</a>{% endfor %}</span>

@@ -244,7 +244,7 @@ def _collapse(rows: list) -> tuple[list, dict]:
 
 
 def txn_rows(s: Session, iban: str = "", start: Optional[date] = None, end: Optional[date] = None, q: str = "",
-             art: str = "", kat: int = 0, matcher=None, only: Optional[set] = None) -> list[dict]:
+             art: str = "", kat: int = 0, matcher=None, only: Optional[set] = None, karte: str = "") -> list[dict]:
     """Umsätze (ein Konto oder alle) mit Gegenseite, Kategorie und Lernvorschlag, neueste zuerst. ``only``: nur diese IDs."""
     from . import finance, learn, mandate, notes, offsets
     from .db import FinTxn
@@ -263,6 +263,7 @@ def txn_rows(s: Session, iban: str = "", start: Optional[date] = None, end: Opti
     elif not iban:
         rows, hidden = _collapse(rows)
     remarks, mandates = notes.Notes(s), {(m.creditor, m.ref): m for m in s.query(Mandate)}
+    on_card = mandate.card_filter(s, karte)
     nm, own = names(s), own_ibans(s)
     # Kategorien gibt es für das Konto der Finanzplanung
     fin = finance.finance_iban(s)
@@ -288,6 +289,9 @@ def txn_rows(s: Session, iban: str = "", start: Optional[date] = None, end: Opti
         return f
 
     for t in rows:
+        m = mandates.get(mandate.key(t))
+        if on_card is not None and not on_card(t, m):
+            continue
         other = sepa.normalize_iban(t.iban)
         internal = other in own
         f = fin_txn(t)
@@ -311,7 +315,7 @@ def txn_rows(s: Session, iban: str = "", start: Optional[date] = None, end: Opti
              "shop": payee.merchant(t),
              "cat": cat, "show_cat": cat is not None and not (internal and finance.is_transfer_cat(cat)), "fin": f, "gegen": g, "sugg": None, "off": off if g is None or g.amount * t.amount > 0 else -off, "done": done, "links": [],
              "note": remarks.get(t) or (remarks.get(hidden[t.id]) if t.id in hidden else None)}
-        m = r["mandate"] = mandates.get(mandate.key(t))
+        r["mandate"], r["card"] = m, mandate.is_card(t, m)
         if m is not None and m.name and not m.card:  # Karte steht in der zweiten Zeile
             r["title"] += f" · {m.name}"
         if needle:
@@ -361,8 +365,8 @@ def month_options(s: Session, iban: str = "") -> list[tuple[str, str]]:
     return [(k, f"{MONTHS[int(k[5:])]} {k[:4]}") for k in keys]
 
 
-def _txn_page(request: Request, s: Session, iban: str, q: str, tage: str, art: str, kat: int, n: int):
-    from . import finance
+def _txn_page(request: Request, s: Session, iban: str, q: str, tage: str, art: str, kat: int, n: int, karte: str = ""):
+    from . import finance, mandate
     from .banking import refresh_info
 
     iban = sepa.normalize_iban(iban)
@@ -374,14 +378,17 @@ def _txn_page(request: Request, s: Session, iban: str, q: str, tage: str, art: s
     matcher = finance.Matcher(s)
     start, end = span(tage)
     rng = f"{start:%d.%m.%Y} bis {end:%d.%m.%Y}" if "_" in tage and start and end else ""
-    rows = txn_rows(s, iban, start, end, q, art, kat, matcher)
+    cards = mandate.card_options(s, iban)
+    if karte != "ec" and karte not in {v for v, _ in cards}:
+        karte = ""  # Karte gehört zu einem anderen Konto
+    rows = txn_rows(s, iban, start, end, q, art, kat, matcher, karte=karte)
     n = max(PAGE, min(n, 5000))
-    params = {k: v for k, v in (("q", q), ("tage", tage), ("art", art), ("kat", kat or "")) if v}
+    params = {k: v for k, v in (("q", q), ("tage", tage), ("art", art), ("kat", kat or ""), ("karte", karte)) if v}
     base = f"/admin/finanzen/konto/{iban}" if iban else "/admin/finanzen/umsaetze"
     link = lambda **kw: base + (("?" + urlencode(p)) if (p := {k: v for k, v in {**params, **kw}.items() if v}) else "")  # noqa: E731
     total = s.query(AccountTxn.id).filter(*([AccountTxn.account_iban == iban] if iban else [])).first() is not None
     return _page(request, "umsaetze.html", acct=acct, accs=accs, groups=by_day(rows[:n]), sums=sums(rows, bool(iban)),
-                 shown=min(n, len(rows)), q=q, tage=tage, rng=rng, art=art, kat=matcher.by_id.get(kat), total=total, link=link,
+                 shown=min(n, len(rows)), q=q, tage=tage, rng=rng, karte=karte, cards=cards, art=art, kat=matcher.by_id.get(kat), total=total, link=link,
                  base=base, months=month_options(s, iban), cats=matcher.cats, fmt_iban=sepa.format_iban, more=n + PAGE,
                  query=urlencode({**params, **({"konto": iban} if iban else {})}), bank_refresh=refresh_info(s), here=link())
 
@@ -393,18 +400,19 @@ def account_default():
 
 @router.get("/admin/finanzen/umsaetze", response_class=HTMLResponse)
 def all_txns(request: Request, q: str = "", tage: str = "90", art: str = "", kat: int = 0, n: int = PAGE,
-             s: Session = Depends(get_session)):
-    return _txn_page(request, s, "", q, tage, art, kat, n)
+             karte: str = "", s: Session = Depends(get_session)):
+    return _txn_page(request, s, "", q, tage, art, kat, n, karte)
 
 
 @router.get("/admin/finanzen/konto/{iban}", response_class=HTMLResponse)
 def account_page(request: Request, iban: str, q: str = "", tage: str = "90", art: str = "", kat: int = 0, n: int = PAGE,
-                 s: Session = Depends(get_session)):
-    return _txn_page(request, s, iban, q, tage, art, kat, n)
+                 karte: str = "", s: Session = Depends(get_session)):
+    return _txn_page(request, s, iban, q, tage, art, kat, n, karte)
 
 
 @router.get("/admin/finanzen/umsaetze.csv")
-def txns_csv(konto: str = "", q: str = "", tage: str = "90", art: str = "", kat: int = 0, s: Session = Depends(get_session)):
+def txns_csv(konto: str = "", q: str = "", tage: str = "90", art: str = "", kat: int = 0, karte: str = "",
+             s: Session = Depends(get_session)):
     """Aktuelle Auswahl als CSV (Excel: Semikolon, UTF-8 mit BOM)."""
     import csv
     import io
@@ -414,7 +422,7 @@ def txns_csv(konto: str = "", q: str = "", tage: str = "90", art: str = "", kat:
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";")
     w.writerow(["Datum", "Konto", "IBAN", "Gegenseite", "IBAN Gegenseite", "Verwendungszweck", "Kategorie", "Betrag", "Status", "Bemerkung", "Mandat/Karte"])
-    for r in txn_rows(s, sepa.normalize_iban(konto), start, end, q, art, kat):
+    for r in txn_rows(s, sepa.normalize_iban(konto), start, end, q, art, kat, karte=karte):
         t = r["t"]
         w.writerow([f"{t.booking_date:%d.%m.%Y}" if t.booking_date else "", safe(r["account"]), r["iban"], safe(r["title"]),
                     r["other_iban"], safe(" ".join(t.purpose.split())), safe(r["cat"].name) if r["cat"] else "",

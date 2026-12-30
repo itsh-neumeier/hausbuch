@@ -379,6 +379,7 @@ Aufbau wie im Online-Banking, am Desktop mit Reitern, am Handy mit fester Leiste
 - **Lastschriften:** Mandate werden an Gläubiger-ID und Mandatsreferenz erkannt. „Umsätze → Lastschriften“ listet sie; ein eigener
   Name (z. B. wem das Kundenkonto gehört) steht dann bei jeder Abbuchung, in Suche und Monatsübersicht. Optional mit fester Kategorie.
   Bei Kartenzahlungen wird die Kartenfolgenummer im Verwendungszweck erkannt; so lässt sich eintragen, wer welche Karte nutzt.
+  Die Umsatzliste zeigt dafür ein Kartensymbol und lässt sich auf Kartenzahlungen oder eine Karte eingrenzen.
 - **Rolle „Online-Banking“** (Benutzer anlegen, z. B. für den Partner): Umsätze, Überweisungen, Umbuchungen, vorbereitete
   Aufträge, Budget, Limits, Gegenrechnen und Rücklagen (nur ansehen). Immobilie, Bankzugang, Einstellungen, Benutzer und
   Kassenprüfung sind gesperrt; Zwei-Faktor-Anmeldung ist immer Pflicht. Die TAN kommt auf das Gerät, das zum

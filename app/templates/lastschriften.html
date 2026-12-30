@@ -5,7 +5,7 @@
   <div class="md-info"><b>{{ r.title }}{% if r.m.name %} · {{ r.m.name }}{% endif %}</b>
     <span class="muted">{{ r.n }} {{ 'Buchung' if r.n == 1 else 'Buchungen' }}, zuletzt {{ r.amount|eur }}{% if r.last %} am {{ r.last.strftime('%d.%m.%Y') }}{% endif %} von {{ konto(r.iban, 'Konto') }}</span>
     {% if not r.m.card %}<span class="muted">Mandat {{ r.m.ref }}{% if r.m.creditor %}, Gläubiger {{ r.m.creditor }}{% endif %}</span>{% endif %}
-    <span>{{ r.year|eur }} in 12 Monaten · <a href="{{ '/admin/finanzen/konto/' ~ r.iban if r.m.card else '/admin/finanzen/umsaetze' }}?{{ {'q': r.m.card or r.m.ref, 'tage': '0'}|urlencode }}">Umsätze ansehen</a></span></div>
+    <span>{{ r.year|eur }} in 12 Monaten · <a href="{{ '/admin/finanzen/konto/' ~ r.iban if r.m.card else '/admin/finanzen/umsaetze' }}?{{ {'q': (r.m.card ~ ' ·') if r.m.card else r.m.ref, 'tage': '0'}|urlencode }}">Umsätze ansehen</a></span></div>
   <form method="post" action="/admin/finanzen/lastschriften/{{ r.m.id }}">
     <label>Name<input type="text" name="name" value="{{ r.m.name }}" maxlength="60" placeholder="{{ 'wer die Karte nutzt' if r.m.card else 'z. B. wem das Konto gehört' if r.several else 'eigener Name' }}"></label>
     {% if r.m.card %}{% elif r.iban == fin %}<label>Kategorie<select name="category"><option value="">nach den allgemeinen Regeln</option>{% for c in cats %}<option value="{{ c.id }}"{% if c.id == r.m.category_id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></label>{% else %}<input type="hidden" name="category" value="{{ r.m.category_id or '' }}">{% endif %}

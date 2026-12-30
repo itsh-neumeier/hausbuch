@@ -123,7 +123,7 @@ def test_cards_are_named_per_account_and_reported_without_details():
             assert set(ids) == {"Karte 0", "Karte 1"}
         c.post(f"/admin/finanzen/lastschriften/{ids['Karte 1']}", data={"name": "Erika", "category": "1"})
         page = c.get(f"/admin/finanzen/konto/{GIRO}?q=karte+erika").text
-        assert page.count('<details class="tx"') == 1 and "<span>Karte Erika</span>" in page and "Bäckerei Geheim ·" not in page
+        assert page.count('<details class="tx"') == 1 and "Karte Erika</span>" in page and "Bäckerei Geheim ·" not in page
         page = c.get("/admin/finanzen/lastschriften").text
         assert "Karte 1 · Erika" in page and "wer die Karte nutzt" in page and "Mit Namen" not in page
         with SessionLocal() as s:
@@ -131,3 +131,27 @@ def test_cards_are_named_per_account_and_reported_without_details():
             got = check.cards(s)
         assert [(x["nr"], x["anzahl"]) for x in got["erkannt"]] == [("0", 1), ("1", 1)]
         assert got["muster"] == [{"text": "x x 99 UHR", "anzahl": 1}] and "Geheim" not in str(got).title()
+
+
+def test_filter_by_card():
+    with TestClient(app) as c:
+        _load([])
+        with SessionLocal() as s:
+            mk = lambda no, a: bankimport.Txn(GIRO, date.fromisoformat(DAY), a, f"Debitk.{no} 2028-12", f"Laden {no}", info="KARTENZAHLUNG")  # noqa: E731
+            konten.store(s, [mk(1, -1.0), mk(2, -2.0), mk(3, -3.0), bankimport.Txn(GIRO, date.fromisoformat(DAY), -4.0, "MIETE", "Vermieter"),
+                             bankimport.Txn(GIRO, date.fromisoformat(DAY), -5.0, "EINKAUF", "Laden ohne Nummer", info="Kartenzahlung")])
+            ids = {m.card[6:]: m.id for m in s.query(Mandate)}
+        shown = lambda q, base="umsaetze": sorted(re.findall(r"<b>(Laden \w+(?: Nummer)?|Vermieter)</b>\s*<span class=\"tx-sub", c.get(f"/admin/finanzen/{base}?{q}").text))  # noqa: E731
+        assert len(shown("")) == 5 and shown("karte=ec") == ["Laden 1", "Laden 2", "Laden 3", "Laden ohne Nummer"]
+        assert shown(f"karte={ids['2']}") == ["Laden 2"]
+        for n in "13":  # zwei Karten derselben Person: ein Eintrag im Filter
+            c.post(f"/admin/finanzen/lastschriften/{ids[n]}", data={"name": "Erika"})
+        page = c.get(f"/admin/finanzen/umsaetze?karte={ids['1']}").text
+        assert f'<option value="{ids["1"]}" selected>Karte Erika (1, 3)</option>' in page and page.count(">Karte Erika (") == 1
+        assert shown(f"karte={ids['1']}") == ["Laden 1", "Laden 3"] == shown(f"karte={ids['1']}&art=aus", f"konto/{GIRO}")
+        assert page.count('class="tx-ic is-ec"') == 2 and f"karte={ids['1']}" in page.split("umsaetze.csv?")[1][:80]
+        link = re.findall(rf'href="(/admin/finanzen/konto/{GIRO}[^"]*)"', c.get("/admin/finanzen/lastschriften").text)
+        assert sorted(c.get(x.replace("&amp;", "&")).text.count('<details class="tx"') for x in link) == [1, 1, 1]  # je Karte einzeln
+        csv = c.get(f"/admin/finanzen/umsaetze.csv?karte={ids['2']}").text
+        assert "Laden 2" in csv and "Laden 1" not in csv
+        assert len(shown("karte=99999")) == len(shown("karte=x")) == 5  # unbekannte Karte: ungefiltert

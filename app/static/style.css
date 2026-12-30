@@ -363,6 +363,8 @@ html.js .panel:not(.on){display:none}
 .tx-act label{margin:0}.tx-act select{min-width:190px}
 .tx-act label.check{align-items:center;padding-bottom:9px}
 .tx-act button,.tx-act .btn{margin:0}
+.tx-card{flex:none;color:var(--fg)}
+.tx-ic.is-ec{border-radius:10px}
 .tx-note{display:flex;gap:6px;align-items:flex-start;margin-top:4px;font-size:.88rem;white-space:pre-line;overflow-wrap:anywhere}
 .tx-note svg{flex:none;margin-top:2px;color:var(--accent,var(--muted))}
 .tx-noteform{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin:0 0 14px;max-width:640px}

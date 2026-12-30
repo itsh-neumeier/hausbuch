@@ -5,10 +5,10 @@
 {% for r in rows %}{% set t = r.t %}
 <details class="tx" id="t{{ t.id }}">
   <summary>
-    <span class="tx-ic" {% if r.cat %}style="--c:{{ r.cat.color }}"{% endif %}>{% if r.internal %}{{ icon('swap', 18) }}{% else %}{{ r.title.strip()[:1]|upper }}{% endif %}</span>
+    <span class="tx-ic{{ ' is-ec' if r.card and not r.internal }}" {% if r.cat %}style="--c:{{ r.cat.color }}"{% endif %}>{% if r.internal %}{{ icon('swap', 18) }}{% elif r.card %}{{ icon('card', 20) }}{% else %}{{ r.title.strip()[:1]|upper }}{% endif %}</span>
     <span class="tx-main"><b>{{ r.title }}</b>
       <span class="tx-sub">{% if not single %}<span>{{ r.account }}</span>{% endif %}
-        {% if r.mandate and r.mandate.card and r.mandate.name %}<span>Karte {{ r.mandate.name }}</span>{% endif %}
+        {% if r.card %}<span class="tx-card">{{ ('Karte ' ~ r.mandate.name if r.mandate.name else r.mandate.card) if r.mandate and r.mandate.card else 'Karte' }}</span>{% endif %}
         {% if r.internal %}<span>Umbuchung</span>{% endif %}{% if r.show_cat %}<span class="tx-cat"><i style="background:{{ r.cat.color }}"></i>{{ r.cat.name }}</span>{% elif r.internal %}{% elif r.sugg %}<span class="tx-hint">Vorschlag: {{ r.sugg[0].name }}</span>{% elif r.fin and not r.done %}<span class="tx-hint">ohne Kategorie</span>{% endif %}
         {% if t.purpose and t.purpose != r.title %}<span class="tx-purpose">{{ t.purpose[:90] }}</span>{% endif %}</span>
       {% if r.note %}<span class="tx-note">{{ icon('note', 16) }}<span>{{ r.note.text }}</span></span>{% endif %}</span>
