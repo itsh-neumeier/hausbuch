@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from . import learn, reserves
 from .accounts import require_admin
 from .api import authenticate
-from .db import Allocation, Billing, Building, FixedCost, ReserveEntry, SelfLoan, SepaExport, get_session
+from .db import Allocation, BankAccess, Billing, Building, FixedCost, ReserveEntry, SelfLoan, SepaExport, get_session
 from .service import for_building
 
 router = APIRouter()
@@ -111,13 +111,28 @@ def building_report(s: Session, bld: Building, clean: Scrub) -> dict:
     }
 
 
+def bank_orders(s: Session) -> list[dict]:
+    """Eingereichte Aufträge laut Bankprotokoll: Zeit, Anzahl, Summe und Rückmeldungscodes, kein Freitext."""
+    out = []
+    for acc in s.query(BankAccess).order_by(BankAccess.id):
+        for e in acc.log or []:
+            text = str(e.get("m", ""))
+            if not text.startswith("Auftrag "):
+                continue
+            m = re.search(r"(\d+) Überweisung\(en\) über ([\d.,]+) €", text)
+            out.append({"zeit": e.get("t"), "fehler": bool(e.get("e")), "anzahl": int(m[1]) if m else None,
+                        "summe": m[2] if m else None, "codes": re.findall(r"(?:^|[ ;:])([0-9]{4}) (?=[A-ZÄÖÜ*])", text)})
+    return out
+
+
 def report(s: Session, building_ids: list) -> dict:
     q = s.query(Building).order_by(Building.sort, Building.id)
     if building_ids:
         q = q.filter(Building.id.in_(building_ids))
     clean = Scrub(s)
     return {"version": os.getenv("APP_VERSION", "dev")[:12], "stand": datetime.now().isoformat(timespec="minutes"),
-            "heute": date.today().isoformat(), "gebaeude": [building_report(s, b, clean) for b in q]}
+            "heute": date.today().isoformat(), "gebaeude": [building_report(s, b, clean) for b in q],
+            "bankauftraege": [] if building_ids else bank_orders(s)}
 
 
 def _json(data: dict) -> Response:

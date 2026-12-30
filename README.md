@@ -430,6 +430,9 @@ Direkte Verbindung zur Bank (FinTS 3.0, PIN/TAN, z. B. Sparkasse mit S-pushTAN),
   Sparkonto mit Kennung) mit TAN freigeben. Eine Zukunfts-Ausführung geht als Termin(sammel)überweisung, oder du wählst
   „sofort ausführen“. Danach gilt der Auftrag als eingereicht und zählt in den Töpfen, sobald das Geld gebucht ist. Erlaubt die Bank keine
   Sammelüberweisung, werden die Überweisungen einzeln eingereicht.
+- **Empfängerprüfung bei Sammelaufträgen:** Die Bank prüft erst alle Empfängernamen, danach reicht die App den Auftrag
+  mit der Bestätigung erneut ein und die TAN-Freigabe kommt. Weicht ein Name ab, fragt die App vorher nach. Als
+  eingereicht gilt ein Auftrag nur nach der Freigabe oder wenn die Bank die Ausführung ausdrücklich bestätigt.
 - **Kontonamen:** Jedes Konto bekommt einen frei wählbaren Namen (z. B. „Hauptkonto“, „Tagesgeld“). Der Name
   erscheint überall unter Finanzen, auch als Gegenseite bei Überträgen zwischen eigenen Konten.
 - **Umsätze je Konto** (Finanzen → Konto wählen): alle abgerufenen Umsätze jedes Kontos, auch Tagesgeld- und

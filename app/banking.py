@@ -210,11 +210,11 @@ def order_for_export(s: Session, ex: SepaExport) -> Order:
 
 # --------------------------------------------------------------------------- Client
 def make_client(acc: BankAccess, pin: str, product: str):
-    from fints.client import FinTS3PinTanClient
+    from .fints_pay import PayClient
 
     state = secretbox.decrypt(acc.state) if acc.state else None
-    c = FinTS3PinTanClient(acc.blz, acc.login, pin, acc.server, customer_id=acc.customer_id or None,
-                           product_id=product, product_version=PRODUCT_VERSION, from_data=state)
+    c = PayClient(acc.blz, acc.login, pin, acc.server, customer_id=acc.customer_id or None,
+                  product_id=product, product_version=PRODUCT_VERSION, from_data=state)
     if acc.tan_medium:
         c.selected_tan_medium = acc.tan_medium
     return c
@@ -287,7 +287,10 @@ class Job:
         if isinstance(ch, NeedVOPResponse):
             r = ch.vop_result.vop_single_result
             return {"type": "vop", "result": str(r.result), "close_name": str(getattr(r, "close_match_name", "") or ""),
-                    "reason": str(getattr(r, "na_reason", "") or ""), "text": VOP_TEXT.get(str(r.result), str(r.result))}
+                    "reason": str(getattr(r, "na_reason", "") or ""), "text": VOP_TEXT.get(str(r.result), str(r.result)),
+                    "notice": re.sub(r"<[^>]+>", " ", str(getattr(ch, "notice", "") or "")).strip()}
+        if getattr(ch, "pending_check", False):
+            return {"type": "check", "text": ch.challenge}
         info = {"type": "decoupled" if ch.decoupled else "tan", "text": ch.challenge or "",
                 "html": ch.challenge_html or ""}
         if ch.challenge_matrix:
@@ -303,7 +306,7 @@ class Job:
         return info
 
 
-VOP_TEXT = {"RCVC": "Empfängername passt ✓", "RVMC": "Empfängername passt nur teilweise",
+VOP_TEXT = {"RCVC": "Empfängername passt ✓", "MATCH": "Empfängername passt ✓", "RVMC": "Empfängername passt nur teilweise",
             "RVNM": "Empfängername passt NICHT zur IBAN", "RVNA": "Empfängerprüfung nicht möglich",
             "PDNG": "Empfängerprüfung läuft noch"}
 
@@ -555,7 +558,7 @@ def explain(e: Exception) -> str:
         return f"Bank nicht erreichbar ({text[:200]}). Server-Adresse prüfen."
     if "9010" in text or "BPD" in text:
         return "Bank lehnt die Verbindung ab – Bankleitzahl und FinTS-Server-Adresse prüfen."
-    if isinstance(e, (BankError, sepa.SepaError, secretbox.SecretError)):
+    if name == "PaymentNotReleased" or isinstance(e, (BankError, sepa.SepaError, secretbox.SecretError)):
         return text
     if "product" in text.lower() or "9078" in text or "Produkt" in text:
         return "Produktregistrierung abgelehnt – FinTS-Produkt-ID prüfen (wird evtl. erst in einigen Tagen freigeschaltet)."
@@ -849,7 +852,7 @@ def due_slot(acc: BankAccess, now: datetime) -> Optional[str]:
 def await_release(aid: int, job: Job, seconds: int = 240) -> Job:
     """Im Hintergrund auf eine pushTAN-Freigabe warten (Statusabfrage wie die Webseite)."""
     deadline = time.time() + seconds
-    while job.waiting and job.challenge_info().get("type") == "decoupled" and time.time() < deadline:
+    while job.waiting and job.challenge_info().get("type") in ("decoupled", "check") and time.time() < deadline:
         time.sleep(BACKGROUND_POLL)
         try:
             job = answer(aid, poll=True)

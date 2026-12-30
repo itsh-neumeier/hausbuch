@@ -1,12 +1,19 @@
 {# ---------------------------------------------------------------- laufender Vorgang (TAN / Empfängerprüfung) #}
 {% for a, j in (waiting if waiting is defined else running) %}{% if j and j.waiting %}{% set info = j.challenge_info() %}
-<div class="card challenge" id="vorgang" data-poll="{{ '/admin/bank/job/%d/poll'|format(a.id) if info.type == 'decoupled' else '' }}" data-back="{{ j.params.get('back') or '/admin/bank' }}">
+<div class="card challenge" id="vorgang" data-poll="{{ '/admin/bank/job/%d/poll'|format(a.id) if info.type in ('decoupled', 'check') else '' }}" data-type="{{ info.type }}" data-back="{{ j.params.get('back') or '/admin/bank' }}">
   <h2 style="margin-top:0">🔐 {{ j.title }} – {{ a.name }}</h2>
   {% if info.type == 'vop' %}
     <p><b>Empfängerprüfung:</b> {{ info.text }}{% if info.close_name %} – bei der Bank hinterlegt: <b>{{ info.close_name }}</b>{% endif %}{% if info.reason %} ({{ info.reason }}){% endif %}</p>
+    {% if info.notice %}<p class="muted">{{ info.notice }}</p>{% endif %}
     <p class="muted">Bei Abweichung kann das Geld beim falschen Empfänger landen; die Bank haftet dann nicht. Nur bestätigen, wenn der Empfänger sicher stimmt (bei eigenen Konten meist unkritisch).</p>
     <form method="post" action="/admin/bank/job/{{ a.id }}">
       <button name="vop_ok" value="1">Trotzdem ausführen</button>
+      <button class="sec" name="cancel" value="1">Abbrechen</button>
+    </form>
+  {% elif info.type == 'check' %}
+    <p><span class="spinner"></span> <b>{{ info.text }}</b> Danach kommt die Freigabe per TAN. Diese Seite prüft automatisch.</p>
+    <form method="post" action="/admin/bank/job/{{ a.id }}">
+      <button>Weiter</button>
       <button class="sec" name="cancel" value="1">Abbrechen</button>
     </form>
   {% elif info.type == 'decoupled' %}
@@ -37,6 +44,7 @@
   let n = 0; const tick = async () => {
     n++; if (n > 100) return;
     try { const r = await fetch(box.dataset.poll, {cache: 'no-store'}); const d = await r.json();
+      if (d.state === 'waiting' && d.info && d.info.type !== box.dataset.type) { location.reload(); return; }
       if (d.state === 'waiting') { setTimeout(tick, 3000); return; }
       const back = box.dataset.back || '/admin/bank', [path, hash] = back.split('#');
       location.href = path + (path.includes('?') ? '&' : '?') + 'msg=' + encodeURIComponent(d.message || 'Erledigt') + (hash ? '#' + hash : '');
