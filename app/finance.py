@@ -142,6 +142,9 @@ class Matcher:
         self.own = own_ibans(s)
         self.holder = holder_words(s)
         self._s, self._net = s, None
+        from .mandate import Book
+
+        self.mandates = Book(s)
         from .db import BankLine, ReserveEntry
 
         # Sammelbuchungen nennen keinen Empfänger: dem Rücklagenkonto zugeordnete Umsätze sind trotzdem Umbuchungen
@@ -181,7 +184,8 @@ class Matcher:
             return self.by_id[t.category_id]
         if t.id is not None and t.id in self.cache:
             return self.cache[t.id]
-        c = self._match(t)
+        m = self.mandates.of(t)
+        c = (self.by_id.get(m.category_id) if m is not None else None) or self._match(t)
         if t.id is not None:
             self.cache[t.id] = c
         return c
@@ -563,14 +567,16 @@ def bucket(t: FinTxn, c: Optional[FinCategory], own: set) -> str:
     return "ein" if t.amount > 0 else "aus"
 
 
-def _payees(items: list, adj: dict) -> list[dict]:
+def _payees(items: list, adj: dict, mandates=None) -> list[dict]:
     """Umsätze je Empfänger zusammengefasst, größte Beträge zuerst."""
     from .offsets import net
 
     rows: dict[str, dict] = {}
     for t in items:
         k = norm(payee.name(t)).strip() or norm(t.purpose).strip()[:30]
-        r = rows.setdefault(k, {"name": payee.label(t) or "ohne Namen", "sum": 0.0, "off": 0.0, "n": 0, "last": None})
+        own = mandates.name(t) if mandates is not None else ""  # benanntes Lastschriftmandat getrennt zeigen
+        k += f"|{own}"
+        r = rows.setdefault(k, {"name": (payee.label(t) or "ohne Namen") + (f" · {own}" if own else ""), "sum": 0.0, "off": 0.0, "n": 0, "last": None})
         r["sum"] = round(r["sum"] + net(t, adj), 2) + 0.0
         r["off"] = round(r["off"] + abs(adj.get(t.id, 0.0)), 2)
         r["n"] += 1
@@ -626,7 +632,7 @@ def month_report(s: Session, key: str = "", today: Optional[date] = None, column
                      "pct": min(100, max(0, round(used / limit * 100))) if limit else 0,
                      "prev": round(per.get(prev.key, 0.0), 2) + 0.0 if prev else None,
                      "by": {p.key: round(per.get(p.key, 0.0), 2) + 0.0 for p in shown},
-                     "payees": _payees(mine["aus"][cid], adj) if cid in mine["aus"] else [], "n": len(mine["aus"].get(cid, []))})
+                     "payees": _payees(mine["aus"][cid], adj, matcher.mandates) if cid in mine["aus"] else [], "n": len(mine["aus"].get(cid, []))})
     rows.sort(key=lambda r: -r["used"])
     big = sorted(({"t": t, "net": net(t, adj)} for items in mine["aus"].values() for t in items if net(t, adj) < 0),
                  key=lambda r: r["net"])[:8]

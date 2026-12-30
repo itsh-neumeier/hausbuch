@@ -1,0 +1,100 @@
+"""Lastschriftmandate erkennen, benennen und zuordnen."""
+
+import re
+from datetime import date, timedelta
+
+from fastapi.testclient import TestClient
+
+from app import bankimport, finance, konten
+from app.db import AccountTxn, Building, FinCategory, FinTxn, Mandate, SessionLocal, save_settings
+from app.main import app
+from tests.test_reserves import GIRO, camt
+
+DAY = (date.today() - timedelta(days=2)).isoformat()
+SHOP = "Versandhaus Beispiel"
+
+
+def _file(rows, mandates=True, version="052.001.08"):
+    """camt mit Lastschriften: (Betrag, Zweck, Mandat)."""
+    xml = camt(GIRO, [{"amount": a, "name": SHOP, "purpose": p, "date": DAY, "other": "DE02120300000000202051"} for a, p, _ in rows]).decode()
+    xml = xml.replace("052.001.08", version)
+    if mandates:
+        for _, _, ref in rows:
+            xml = xml.replace("<Refs><Prtry>", f"<Refs><MndtId>{ref}</MndtId><Prtry>", 1)
+        ident = "<Id><PrvtId><Othr><Id>DE98ZZZ09999999999</Id></Othr></PrvtId></Id>"
+        xml = xml.replace(f"<Cdtr><Pty><Nm>{SHOP}</Nm></Pty>", f"<Cdtr><Pty><Nm>{SHOP}</Nm>{ident}</Pty>")
+    return bankimport.parse_camt(xml.encode())
+
+
+ROWS = [(-20.0, "BESTELLUNG A", "M-001"), (-35.0, "BESTELLUNG B", "M-002"), (-5.0, "BESTELLUNG C", "M-001")]
+
+
+def _load(txns):
+    with SessionLocal() as s:
+        for m in (AccountTxn, FinTxn, Mandate):
+            s.query(m).delete()
+        s.query(Building).first().account_iban = GIRO
+        save_settings(s, {"fin_iban": GIRO})
+        finance.seed(s)
+        konten.store(s, txns)
+        finance.ingest(s, txns, [])
+        s.commit()
+
+
+def test_parse_mandate_from_camt_and_csv():
+    t = _file(ROWS)[0]
+    assert (t.mandate, t.creditor) == ("M-001", "DE98ZZZ09999999999")
+    assert t.digest == _file(ROWS, mandates=False)[0].digest  # sonst käme jeder alte Umsatz doppelt
+    csv = ("Auftragskonto;Buchungstag;Betrag;Verwendungszweck;Beguenstigter/Zahlungspflichtiger;Glaeubiger ID;Mandatsreferenz\n"
+           f"{GIRO};29.12.26;-9,99;ABO;{SHOP};DE98ZZZ09999999999;M 003\n")
+    t = bankimport.parse_csv(csv.encode())[0]
+    assert (t.mandate, t.creditor) == ("M 003", "DE98ZZZ09999999999")
+
+
+def test_name_two_accounts_at_one_shop():
+    with TestClient(app) as c:
+        _load(_file(ROWS))
+        page = c.get("/admin/finanzen/lastschriften").text
+        assert page.count("Mandat M-00") == 2 and "z. B. wem das Konto gehört" in page
+        with SessionLocal() as s:
+            ids = {m.ref: m.id for m in s.query(Mandate)}
+            cat = {k.name: k.id for k in s.query(FinCategory)}
+        c.post(f"/admin/finanzen/lastschriften/{ids['M-001']}", data={"name": " Erika ", "category": str(cat["Kinder"])})
+        c.post(f"/admin/finanzen/lastschriften/{ids['M-002']}", data={"name": "Max", "category": str(cat["Gehalt"])})  # Einnahme passt nicht
+        page = c.get("/admin/finanzen/umsaetze").text
+        assert page.count(f"<b>{SHOP} · Erika</b>") == 2 and page.count(f"<b>{SHOP} · Max</b>") == 1
+        assert c.get("/admin/finanzen/umsaetze?q=erika").text.count('<details class="tx"') == 2
+        with SessionLocal() as s:
+            m = finance.Matcher(s)
+            got = {t.purpose[-1]: (k.name if (k := m.category(t)) else None) for t in s.query(FinTxn)}
+            assert got["A"] == got["C"] == "Kinder" and got["B"] != "Kinder"
+            assert s.query(Mandate).filter(Mandate.ref == "M-002").one().category_id is None
+            s.query(FinTxn).filter(FinTxn.purpose == "BESTELLUNG A").one().category_id = cat["Lebensmittel"]  # von Hand geht vor
+            s.commit()
+            assert finance.Matcher(s).category(s.query(FinTxn).filter(FinTxn.purpose == "BESTELLUNG A").one()).name == "Lebensmittel"
+            rows = finance.month_report(s, today=date.fromisoformat(DAY))["rows"]
+        got = sorted((p["name"], p["sum"]) for r in rows for p in r["payees"])
+        assert got == [(f"{SHOP} · Erika", -20.0), (f"{SHOP} · Erika", -5.0), (f"{SHOP} · Max", -35.0)]
+        assert c.post("/admin/finanzen/lastschriften/99999", data={"name": "x"}).status_code == 404
+
+
+def test_mandate_is_added_to_stored_transactions_without_duplicates():
+    with TestClient(app):
+        _load(_file(ROWS, mandates=False))
+        for txns in (_file(ROWS), _file(ROWS, version="053.001.02"), _file(ROWS)):  # gleicher Abruf, andere Quelle, nochmal
+            for t in txns if txns[0].source.startswith("camt.053") else []:
+                t.ref = "X" + t.ref  # andere Bankreferenz → anderer Fingerabdruck
+            with SessionLocal() as s:
+                konten.store(s, txns)
+                assert sorted(t.mandate for t in s.query(AccountTxn)) == ["M-001", "M-001", "M-002"]
+                assert s.query(Mandate).count() == 2
+        with SessionLocal() as s:  # zwei echte gleiche Buchungen aus einer Quelle bleiben zwei
+            konten.store(s, _file([ROWS[0], ROWS[0]], version="054.001.08"))
+            assert s.query(AccountTxn).filter(AccountTxn.purpose == "BESTELLUNG A").count() == 2
+
+
+def test_navigation_links():
+    with TestClient(app) as c:
+        page = c.get("/admin/finanzen/umsaetze").text
+        for p in ("kommentare", "lastschriften"):
+            assert re.search(rf'href="/admin/finanzen/{p}"', page) and c.get(f"/admin/finanzen/{p}").status_code == 200

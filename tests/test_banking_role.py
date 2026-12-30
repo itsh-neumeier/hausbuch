@@ -72,7 +72,7 @@ def test_navigation_and_pages():
         assert "<h1>Finanzen</h1>" in html
         for word in ("Immobilie", "System", "Einstellungen", "Prüfung", "Mein Zuhause", "Benutzer"):
             assert word not in html, word
-        for p in ("finanzen/umsaetze", "finanzen/monat", "finanzen/budget", "finanzen/limits", "finanzen/zahlung", "reserves"):
+        for p in ("finanzen/umsaetze", "finanzen/kommentare", "finanzen/lastschriften", "finanzen/monat", "finanzen/budget", "finanzen/limits", "finanzen/zahlung", "reserves"):
             r = c.get(f"/admin/{p}")
             assert r.status_code == 200 and 'href="/admin/users"' not in r.text and str(r.url).endswith(p), p
         assert "/admin/reserves/accounts" not in c.get("/admin/reserves").text

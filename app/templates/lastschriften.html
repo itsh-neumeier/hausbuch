@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Lastschriften{% endblock %}
+{% block content %}
+{% set fin_title = 'Lastschriften' %}
+{% set fin_sub = 'Erkannte Mandate aus den Abbuchungen' %}
+{% include "_fin_head.html" %}
+<p class="f-chipline"><a href="/admin/finanzen/umsaetze">Zurück zu allen Umsätzen</a></p>
+{% if rows %}
+<p class="muted">Gib einem Mandat einen Namen, zum Beispiel wem das Kundenkonto gehört. Er steht dann bei jeder Abbuchung dieses Mandats, auch bei älteren. Eine Kategorie hier geht vor den allgemeinen Regeln.</p>
+{% for r in rows %}
+<div class="card md-row" id="m{{ r.m.id }}">
+  <div class="md-info"><b>{{ r.title }}{% if r.m.name %} · {{ r.m.name }}{% endif %}</b>
+    <span class="muted">{{ r.n }} {{ 'Buchung' if r.n == 1 else 'Buchungen' }}, zuletzt {{ r.amount|eur }}{% if r.last %} am {{ r.last.strftime('%d.%m.%Y') }}{% endif %} von {{ konto(r.iban, 'Konto') }}</span>
+    <span class="muted">Mandat {{ r.m.ref }}{% if r.m.creditor %}, Gläubiger {{ r.m.creditor }}{% endif %}</span>
+    <span>{{ r.year|eur }} in 12 Monaten · <a href="/admin/finanzen/umsaetze?{{ {'q': r.m.ref, 'tage': '0'}|urlencode }}">Umsätze ansehen</a></span></div>
+  <form method="post" action="/admin/finanzen/lastschriften/{{ r.m.id }}">
+    <label>Name<input type="text" name="name" value="{{ r.m.name }}" maxlength="60" placeholder="{{ 'z. B. wem das Konto gehört' if r.several else 'eigener Name' }}"></label>
+    {% if r.iban == fin %}<label>Kategorie<select name="category"><option value="">nach den allgemeinen Regeln</option>{% for c in cats %}<option value="{{ c.id }}"{% if c.id == r.m.category_id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></label>{% else %}<input type="hidden" name="category" value="{{ r.m.category_id or '' }}">{% endif %}
+    <button class="sec">Speichern</button>
+  </form>
+</div>
+{% endfor %}
+{% else %}
+<div class="card"><p class="muted">Noch keine Mandate erkannt. Sie kommen mit dem nächsten Abruf der Umsätze dazu. Für ältere Abbuchungen die Umsätze einmal mit einem früheren Startdatum abrufen oder den Kontoauszug als CAMT-Datei einlesen; vorhandene Umsätze werden dabei nur ergänzt.</p></div>
+{% endif %}
+{% endblock %}

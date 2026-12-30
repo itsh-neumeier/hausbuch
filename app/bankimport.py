@@ -48,6 +48,8 @@ class Txn:
     source: str = ""
     extra: dict = field(default_factory=dict)
     pending: bool = False  # vorgemerkt (noch nicht gebucht)
+    mandate: str = ""  # Lastschrift: Mandatsreferenz und Gläubiger-ID (nicht im Fingerabdruck, sonst gäbe es Dubletten)
+    creditor: str = ""
 
     @property
     def digest(self) -> str:
@@ -94,6 +96,16 @@ def _party_name(p) -> str:
 
 def _iban(acct) -> str:
     return _text(acct, "Id", "IBAN")
+
+
+def _creditor_id(rp) -> str:
+    """Gläubiger-ID der Lastschrift, je nach camt-Version mit oder ohne Ebene „Pty“."""
+    for p in (_child(rp, "Cdtr"), _child(rp, "Cdtr", "Pty")):
+        for kind in ("PrvtId", "OrgId"):
+            for o in _children(_child(p, "Id", kind), "Othr"):
+                if v := _text(o, "Id"):
+                    return v
+    return ""
 
 
 def parse_camt(data: bytes, balances: Optional[list] = None, include_pending: bool = False) -> list[Txn]:
@@ -154,7 +166,8 @@ def parse_camt(data: bytes, balances: Optional[list] = None, include_pending: bo
                     own, bdate, round(amt, 2), ustrd or info, _party_name(_child(rp, other[0])),
                     _iban(_child(rp, other[1])), "" if e2e == "NOTPROVIDED" else e2e,
                     pmtinf or _text(refs, "PmtInfId") or (_text(refs, "MsgId") if len(txs) > 1 else ""),
-                    count if len(txs) > 1 else 0, info, f"{nref}#{i}" if nref else "", source, pending=pending))
+                    count if len(txs) > 1 else 0, info, f"{nref}#{i}" if nref else "", source, pending=pending,
+                    mandate=_text(refs, "MndtId"), creditor=_creditor_id(rp) if _text(refs, "MndtId") else ""))
     if not out and not balances:
         raise ImportError_("Keine gebuchten Umsätze in der Datei gefunden.")
     return out
@@ -207,7 +220,7 @@ def parse_csv(data: bytes) -> list[Txn]:
     c = {"acct": col("auftragskonto"), "date": col("buchungstag", "buchungsdatum"), "amt": col("betrag"),
          "purpose": col("verwendungszweck"), "name": col("beguenstigterzahlungspflichtiger", "name"),
          "iban": col("kontonummeriban", "kontonummer", "iban"), "e2e": col("kundenreferenzendtoend", "endtoendreferenz"),
-         "batch": col("sammlerreferenz"), "info": col("info"), "text": col("buchungstext")}
+         "batch": col("sammlerreferenz"), "mandate": col("mandatsreferenz"), "creditor": col("glaeubigerid"), "info": col("info"), "text": col("buchungstext")}
     if c["amt"] is None or c["date"] is None:
         raise ImportError_("CSV-Spalten „Buchungstag“ und „Betrag“ nicht gefunden.")
     out = []
@@ -221,7 +234,8 @@ def parse_csv(data: bytes) -> list[Txn]:
         e2e = g("e2e")
         out.append(Txn(re.sub(r"\s+", "", g("acct")).upper(), _de_date(g("date")), round(_de_amount(g("amt")), 2),
                        g("purpose"), g("name"), re.sub(r"\s+", "", g("iban")).upper(),
-                       "" if e2e == "NOTPROVIDED" else e2e, g("batch"), 0, info or g("text"), "", "csv"))
+                       "" if e2e == "NOTPROVIDED" else e2e, g("batch"), 0, info or g("text"), "", "csv",
+                       mandate=g("mandate"), creditor=g("creditor") if g("mandate") else ""))
     if not out:
         raise ImportError_("CSV enthält keine gebuchten Umsätze.")
     return out

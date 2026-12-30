@@ -182,10 +182,23 @@ class AccountTxn(Base):
     purpose: Mapped[str] = mapped_column(Text, default="")
     e2e: Mapped[str] = mapped_column(String(100), default="")
     info: Mapped[str] = mapped_column(String(100), default="")  # Buchungstext, z. B. „Überweisung“
+    mandate: Mapped[str] = mapped_column(String(35), default="", index=True)  # Lastschrift: Mandatsreferenz
+    creditor: Mapped[str] = mapped_column(String(35), default="")  # Lastschrift: Gläubiger-ID
     pending: Mapped[bool] = mapped_column(Boolean, default=False)
     digest: Mapped[str] = mapped_column(String(64), default="", index=True)
     source: Mapped[str] = mapped_column(String(20), default="")
     imported_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+
+class Mandate(Base):
+    """SEPA-Lastschriftmandat (Gläubiger-ID + Mandatsreferenz) mit eigenem Namen und optionaler Kategorie."""
+
+    __tablename__ = "mandates"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    creditor: Mapped[str] = mapped_column(String(35), default="", index=True)
+    ref: Mapped[str] = mapped_column(String(35), default="", index=True)
+    name: Mapped[str] = mapped_column(String(60), default="")
+    category_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 
 
 class TxnNote(Base):

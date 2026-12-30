@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from . import payee, scope, sepa
 from .accounts import _page, _redirect
-from .db import AccountTxn, BankAccess, Building, SessionLocal, get_session
+from .db import AccountTxn, BankAccess, Building, Mandate, SessionLocal, get_session
 
 router = APIRouter()
 _names: Optional[dict] = None
@@ -76,8 +76,12 @@ def own_ibans(s: Session) -> set:
 # --------------------------------------------------------------------------- Umsätze speichern
 def store(s: Session, txns: list, snapshot: Optional[set] = None) -> int:
     """Umsätze aller eigenen Konten speichern (Dubletten über den Fingerabdruck, Vormerkungen ersetzen)."""
-    from . import notes
+    from . import mandate, notes
     from .bankimport import match_pending
+
+    def sepa_info(row, t):  # Mandat auch bei schon gespeicherten Umsätzen nachtragen
+        if ref := mandate.clean(t.mandate):
+            row.mandate, row.creditor = ref, mandate.clean(t.creditor)
 
     by_acc: dict[str, list] = {}
     for t in txns:
@@ -86,30 +90,47 @@ def store(s: Session, txns: list, snapshot: Optional[set] = None) -> int:
             by_acc.setdefault(iban, []).append(t)
     new = 0
     for iban, items in by_acc.items():
-        seen = {d for (d,) in s.query(AccountTxn.digest).filter(AccountTxn.account_iban == iban)}
+        stored = {r.digest: r for r in s.query(AccountTxn).filter(AccountTxn.account_iban == iban)}
+        seen, batch = set(stored), {t.digest for t in items}
+        # Dieselbe Buchung aus anderer Quelle (Datei/Abruf, andere camt-Version) hat einen anderen Fingerabdruck
+        soft = defaultdict(list)
+        for r in stored.values():
+            if not r.pending and r.digest not in batch:
+                soft[soft_key(iban, r.booking_date, r.amount, r.purpose)].append(r)
         open_p = s.query(AccountTxn).filter(AccountTxn.account_iban == iban, AccountTxn.pending.is_(True)).all()
         kept = set()
         for t in items:
             if t.digest in seen:
                 kept |= {p.id for p in open_p if p.digest == t.digest}
+                if t.digest in stored:
+                    sepa_info(stored[t.digest], t)
                 continue
             seen.add(t.digest)
+            twins = [] if t.pending else soft[soft_key(iban, t.booking_date, t.amount, t.purpose)]
+            twin = next((r for r in twins if r.source != t.source[:20]), None)
+            if twin is not None:
+                twins.remove(twin)
+                sepa_info(twin, t)
+                continue
             old = None if t.pending else match_pending([p for p in open_p if p.id not in kept], t)
             if old is not None:
                 old.booking_date, old.amount, old.digest, old.pending = t.booking_date, t.amount, t.digest, False
                 old.name, old.iban, old.purpose = t.name[:200] or old.name, t.iban[:34] or old.iban, t.purpose[:2000]
                 old.e2e, old.info = t.e2e[:100], t.info[:100]
+                sepa_info(old, t)
                 open_p.remove(old)
                 continue
             s.add(AccountTxn(account_iban=iban, booking_date=t.booking_date, amount=t.amount, name=t.name[:200],
                              iban=t.iban[:34], purpose=t.purpose[:2000], e2e=t.e2e[:100], info=t.info[:100],
-                             pending=bool(t.pending), digest=t.digest, source=t.source[:20]))
+                             pending=bool(t.pending), digest=t.digest, source=t.source[:20],
+                             mandate=mandate.clean(t.mandate), creditor=mandate.clean(t.creditor)))
             new += 1
         if snapshot and iban in snapshot:
             for p in open_p:
                 if p.id not in kept:
                     notes.detach(s, p.id)
                     s.delete(p)
+    mandate.sync(s)
     s.commit()
     return new
 
@@ -225,7 +246,7 @@ def _collapse(rows: list) -> tuple[list, dict]:
 def txn_rows(s: Session, iban: str = "", start: Optional[date] = None, end: Optional[date] = None, q: str = "",
              art: str = "", kat: int = 0, matcher=None, only: Optional[set] = None) -> list[dict]:
     """Umsätze (ein Konto oder alle) mit Gegenseite, Kategorie und Lernvorschlag, neueste zuerst. ``only``: nur diese IDs."""
-    from . import finance, learn, notes, offsets
+    from . import finance, learn, mandate, notes, offsets
     from .db import FinTxn
 
     qry = s.query(AccountTxn)
@@ -241,7 +262,7 @@ def txn_rows(s: Session, iban: str = "", start: Optional[date] = None, end: Opti
         rows = [t for t in rows if t.id in only]
     elif not iban:
         rows, hidden = _collapse(rows)
-    remarks = notes.Notes(s)
+    remarks, mandates = notes.Notes(s), {(m.creditor, m.ref): m for m in s.query(Mandate)}
     nm, own = names(s), own_ibans(s)
     # Kategorien gibt es für das Konto der Finanzplanung
     fin = finance.finance_iban(s)
@@ -290,8 +311,11 @@ def txn_rows(s: Session, iban: str = "", start: Optional[date] = None, end: Opti
              "shop": payee.merchant(t),
              "cat": cat, "show_cat": cat is not None and not (internal and finance.is_transfer_cat(cat)), "fin": f, "gegen": g, "sugg": None, "off": off if g is None or g.amount * t.amount > 0 else -off, "done": done, "links": [],
              "note": remarks.get(t) or (remarks.get(hidden[t.id]) if t.id in hidden else None)}
+        m = r["mandate"] = mandates.get(mandate.key(t))
+        if m is not None and m.name:
+            r["title"] += f" · {m.name}"
         if needle:
-            hay = " ".join([r["title"], t.name, t.purpose, t.info, cat.name if cat else "", r["note"].text if r["note"] else ""]).lower()
+            hay = " ".join([r["title"], m.ref if m else "", t.name, t.purpose, t.info, cat.name if cat else "", r["note"].text if r["note"] else ""]).lower()
             money = f"{abs(t.amount):.2f}".replace(".", ",")
             if needle not in hay and compact not in other.lower() and compact.replace(".", "") != money:
                 continue
@@ -389,13 +413,13 @@ def txns_csv(konto: str = "", q: str = "", tage: str = "90", art: str = "", kat:
     start, end = span(tage)
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";")
-    w.writerow(["Datum", "Konto", "IBAN", "Gegenseite", "IBAN Gegenseite", "Verwendungszweck", "Kategorie", "Betrag", "Status", "Bemerkung"])
+    w.writerow(["Datum", "Konto", "IBAN", "Gegenseite", "IBAN Gegenseite", "Verwendungszweck", "Kategorie", "Betrag", "Status", "Bemerkung", "Mandat"])
     for r in txn_rows(s, sepa.normalize_iban(konto), start, end, q, art, kat):
         t = r["t"]
         w.writerow([f"{t.booking_date:%d.%m.%Y}" if t.booking_date else "", safe(r["account"]), r["iban"], safe(r["title"]),
                     r["other_iban"], safe(" ".join(t.purpose.split())), safe(r["cat"].name) if r["cat"] else "",
                     f"{t.amount:.2f}".replace(".", ","), "vorgemerkt" if t.pending else "gebucht",
-                    safe(" ".join(r["note"].text.split())) if r["note"] else ""])
+                    safe(" ".join(r["note"].text.split())) if r["note"] else "", safe(t.mandate or "")])
     return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="umsaetze.csv"', "Cache-Control": "no-store"})
 
