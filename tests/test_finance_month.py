@@ -91,3 +91,20 @@ def test_month_report_and_pages():
         c.post("/admin/finanzen/settings", data={"fin_iban": GIRO, "fin_cycle": "gehalt", "fin_day": "99", "fin_buffer": "100"})
         with SessionLocal() as s:
             assert s.get(FinCategory, leb.id).budget == 1200.5 and get_settings(s)["fin_day"] == "31"
+
+
+def test_running_month_shows_planned_income():
+    with TestClient(app) as c, SessionLocal() as s:
+        _seed(s)
+        s.add_all([FinTxn(account_iban=GIRO, booking_date=date(2026, m, 7), amount=518, name="Familienkasse", iban="DE91100000000123456789", digest=f"kg{m}") for m in (10, 11, 12)])
+        s.add_all([FinTxn(account_iban=GIRO, booking_date=date(2026, m, 3), amount=-40, name="Beispiel Versicherung", digest=f"vs{m}") for m in (10, 11, 12)])
+        s.commit()
+        today = date(2026, 12, 30)
+        r = finance.month_report(s, "", today)
+        p = finance.planned(s, r, today)
+        assert [(e["name"], e["due"], e["amount"]) for e in p["ein"]] == [("Familienkasse", date(2027, 1, 7), 518)]
+        assert p["sum"]["ein"] == 518 and p["sum"]["aus"] == -40 and p["rest"] == round(r["sum"]["rest"] + sum(p["sum"].values()), 2)
+        assert finance.planned(s, finance.month_report(s, "2026-12", today), today) is None  # abgeschlossen
+        assert c.get("/admin/finanzen/monat").status_code == 200 and "geplant" not in c.get("/admin/finanzen/monat?m=2026-11").text
+        s.query(FinTxn).delete()
+        s.commit()

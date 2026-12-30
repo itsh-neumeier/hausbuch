@@ -16,12 +16,13 @@
 </div>
 
 <div class="kpi">
-  <div><span>Einnahmen</span><b>{{ r.sum.ein|eur }}</b></div>
-  <div><span>Ausgaben</span><b>{{ (-r.sum.aus)|eur }}</b></div>
-  <div><span>Rücklagen &amp; eigene Konten</span><b>{{ r.sum.um|eur }}</b></div>
-  <div><span>{{ 'Bisher übrig' if r.running else 'Übrig' }}</span><b class="{{ 'neg' if r.sum.rest < 0 }}">{{ r.sum.rest|eur }}</b></div>
+  <div><span>Einnahmen</span><b>{{ r.sum.ein|eur }}</b>{% if plan and plan.ein %}<small>noch {{ plan.sum.ein|eur }} geplant</small>{% endif %}</div>
+  <div><span>Ausgaben</span><b>{{ (-r.sum.aus)|eur }}</b>{% if plan and plan.aus %}<small>noch {{ (-plan.sum.aus)|eur }} geplant</small>{% endif %}</div>
+  <div><span>Rücklagen &amp; eigene Konten</span><b>{{ r.sum.um|eur }}</b>{% if plan and plan.um %}<small>noch {{ plan.sum.um|eur }} geplant</small>{% endif %}</div>
+  <div><span>{{ 'Bisher übrig' if r.running else 'Übrig' }}</span><b class="{{ 'neg' if r.sum.rest < 0 }}">{{ r.sum.rest|eur }}</b>{% if plan and (plan.ein or plan.aus or plan.um) %}<small>mit Geplantem {{ plan.rest|eur }}</small>{% endif %}</div>
 </div>
 
+{% if plan and (plan.ein or plan.aus or plan.um) %}<p class="muted">Geplant sind regelmäßige Zahlungen bis {{ r.cur.end.strftime('%d.%m.') }}, ohne Einkäufe und andere wechselnde Ausgaben. <a href="/admin/finanzen/budget#erwartet">Alle ansehen</a></p>{% endif %}
 {% if r.offset.aus or r.offset.ein %}<p class="muted">Gegengerechnet und nicht mitgezählt: {{ r.offset.aus|eur }} Ausgaben, {{ r.offset.ein|eur }} Eingänge.</p>{% endif %}
 <div class="f-dash">
   <section class="f-main">
@@ -63,7 +64,8 @@
   <aside class="f-side">
     <div class="card"><h2>Einnahmen</h2>
       {% for p in r.income[:8] %}<div class="f-kv"><span>{{ p.name[:40] }}{% if p.last %} <span class="muted">{{ p.last.strftime('%d.%m.') }}</span>{% endif %}</span><b class="{{ 'pos' if p.sum > 0 }}">{{ p.sum|eur }}</b></div>
-      {% else %}<p class="muted">Noch keine.</p>{% endfor %}</div>
+      {% else %}<p class="muted">Noch keine.</p>{% endfor %}
+      {% if plan %}{% for e in plan.ein %}<div class="f-kv f-plan"><span>{{ e.name[:40] }} <span class="muted">geplant {{ e.due.strftime('%d.%m.') }}</span></span><b>{{ e.amount|eur }}</b></div>{% endfor %}{% endif %}</div>
     <div class="card"><h2>Größte Einzelausgaben</h2>
       {% for x in r.big %}<div class="f-kv"><span><span class="muted">{{ x.t.booking_date.strftime('%d.%m.') }}</span> <a href="/admin/finanzen/gegenrechnen/{{ x.t.id }}?back={{ here|urlencode }}" title="Mit einem Eingang gegenrechnen">{{ (x.t|payee)[:32] }}</a></span><b>{{ (-x.net)|eur }}</b></div>
       {% else %}<p class="muted">Noch keine.</p>{% endfor %}</div>

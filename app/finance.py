@@ -753,6 +753,20 @@ def month_report(s: Session, key: str = "", today: Optional[date] = None, column
             "over": [r for r in rows if r["rest"] is not None and r["rest"] < 0]}
 
 
+def planned(s: Session, r: dict, today: Optional[date] = None) -> Optional[dict]:
+    """Bis Monatsende noch erwartete Zahlungen des laufenden Finanzmonats, aufgeteilt wie die gebuchten."""
+    from .konten import own_ibans
+
+    if not r["running"]:
+        return None
+    own, out = own_ibans(s) | reserve_ibans(s), {"ein": [], "aus": [], "um": []}
+    for e in overview(s, today)["expected"]:
+        if (b := bucket(e["last"][0], e["category"], own)) in out:
+            out[b].append(e)
+    total = {b: round(sum(e["amount"] for e in rows), 2) + 0.0 for b, rows in out.items()}
+    return {**out, "sum": total, "rest": round(r["sum"]["rest"] + sum(total.values()), 2) + 0.0}
+
+
 def limit_rows(s: Session, today: Optional[date] = None) -> dict:
     """Alle Ausgaben-Kategorien mit Durchschnitt, letztem vollen Monat und Vorschlag fürs Limit."""
     from .konten import own_ibans
@@ -838,7 +852,8 @@ def month_page(request: Request, m: str = "", s: Session = Depends(get_session))
     """Monatsübersicht: was wurde wo ausgegeben, je Kategorie und Empfänger, mit Verlauf."""
     from .banking import refresh_info
 
-    return _page(request, "finance_month.html", bank_refresh=refresh_info(s), r=month_report(s, m),
+    r = month_report(s, m)
+    return _page(request, "finance_month.html", bank_refresh=refresh_info(s), r=r, plan=planned(s, r),
                  here=f"/admin/finanzen/monat?m={m}" if re.fullmatch(r"\d{4}-\d{2}", m) else "/admin/finanzen/monat")
 
 
