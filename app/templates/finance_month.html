@@ -64,7 +64,7 @@
       {% for p in r.income[:8] %}<div class="f-kv"><span>{{ p.name[:40] }}{% if p.last %} <span class="muted">{{ p.last.strftime('%d.%m.') }}</span>{% endif %}</span><b class="{{ 'pos' if p.sum > 0 }}">{{ p.sum|eur }}</b></div>
       {% else %}<p class="muted">Noch keine.</p>{% endfor %}</div>
     <div class="card"><h2>Größte Einzelausgaben</h2>
-      {% for x in r.big %}<div class="f-kv"><span><span class="muted">{{ x.t.booking_date.strftime('%d.%m.') }}</span> <a href="/admin/finanzen/gegenrechnen/{{ x.t.id }}?back={{ here|urlencode }}" title="Mit einem Eingang gegenrechnen">{{ (x.t.name or x.t.purpose)[:32] }}</a></span><b>{{ (-x.net)|eur }}</b></div>
+      {% for x in r.big %}<div class="f-kv"><span><span class="muted">{{ x.t.booking_date.strftime('%d.%m.') }}</span> <a href="/admin/finanzen/gegenrechnen/{{ x.t.id }}?back={{ here|urlencode }}" title="Mit einem Eingang gegenrechnen">{{ (x.t|payee)[:32] }}</a></span><b>{{ (-x.net)|eur }}</b></div>
       {% else %}<p class="muted">Noch keine.</p>{% endfor %}</div>
     {% if r.transfers %}<div class="card"><h2>Rücklagen &amp; eigene Konten</h2>
       {% for p in r.transfers[:8] %}<div class="f-kv"><span>{{ p.name[:40] }}{% if p.n > 1 %} <span class="muted">{{ p.n }}×</span>{% endif %}</span><b>{{ p.sum|eur }}</b></div>{% endfor %}

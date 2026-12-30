@@ -372,6 +372,8 @@ Aufbau wie im Online-Banking, am Desktop mit Reitern, am Handy mit fester Leiste
   Aufträge, Budget, Limits, Gegenrechnen und Rücklagen (nur ansehen). Immobilie, Bankzugang, Einstellungen, Benutzer und
   Kassenprüfung sind gesperrt; Zwei-Faktor-Anmeldung ist immer Pflicht. Die TAN kommt auf das Gerät, das zum
   hinterlegten Bankzugang gehört.
+- **PayPal, Klarna & Co.:** Maßgeblich ist der Händler aus dem Verwendungszweck („Ihr Einkauf bei Spotify AB“), erst danach
+  der Zahlungsdienst. „Künftig immer“ merkt sich deshalb den Händler, nicht PayPal.
 - **Gegenrechnen** (Umsatz aufklappen → Gegenrechnen): Zahlt jemand eine Auslage zurück, lässt sich der Eingang auf eine
   oder mehrere Ausgaben verteilen, auch in Teilbeträgen; ebenso umgekehrt von der Ausgabe aus. Der verrechnete Betrag
   zählt nicht in Limits, Budget und Monatsübersicht. Kontostand und Umsätze bleiben, wie sie sind.

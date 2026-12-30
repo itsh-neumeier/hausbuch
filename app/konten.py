@@ -19,7 +19,7 @@ from fastapi.responses import HTMLResponse, Response
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from . import scope, sepa
+from . import payee, scope, sepa
 from .accounts import _page, _redirect
 from .db import AccountTxn, BankAccess, Building, SessionLocal, get_session
 
@@ -270,7 +270,8 @@ def txn_rows(s: Session, iban: str = "", start: Optional[date] = None, end: Opti
         if kat and (cat is None or cat.id != kat):
             continue
         r = {"t": t, "iban": t.account_iban, "account": nm.get(t.account_iban, "Konto"), "other_iban": other,
-             "internal": internal, "title": (nm.get(other) if internal else "") or t.name or t.purpose[:60] or t.info or "Umsatz",
+             "internal": internal, "title": (nm.get(other) if internal else "") or payee.label(t) or t.info or "Umsatz",
+             "shop": payee.merchant(t),
              "cat": cat, "fin": f, "sugg": None, "off": off, "done": done, "links": []}
         if needle:
             hay = " ".join([r["title"], t.name, t.purpose, t.info, cat.name if cat else ""]).lower()

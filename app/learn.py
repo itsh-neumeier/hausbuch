@@ -24,7 +24,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
-from . import sepa
+from . import payee, sepa
 from .accounts import _page, _redirect
 from .db import FinCategory, FinMemory, FinTxn, get_session, get_settings, save_settings
 
@@ -47,7 +47,7 @@ def norm(text: str) -> str:
 
 def name_key(t) -> str:
     """Empfänger normalisiert (ohne Nummern) – Schlüssel für Lernspeicher und Gruppen."""
-    base = norm(t.name) or " ".join(norm(t.purpose).split()[:3])
+    base = norm(payee.name(t)) or " ".join(norm(t.purpose).split()[:3])
     base = re.sub(r"\b\w*\d\w*\b", " ", base)  # Kartennummern, Filial- und Vorgangsnummern
     return " ".join(base.split())[:120]
 
@@ -67,7 +67,7 @@ def features(t) -> list[tuple[str, float]]:
     k = name_key(t)
     if k:
         f.append(("N:" + k, 3.0))
-    f += [("W:" + w, 1.0) for w in _words(t.name, 6)]
+    f += [("W:" + w, 1.0) for w in _words(payee.name(t), 6)]
     f += [("P:" + w, 0.6) for w in _words(t.purpose)]
     if t.iban:
         f.append(("I:" + sepa.normalize_iban(t.iban), 2.0))
@@ -214,6 +214,8 @@ def candidates(s: Session, matcher, days: int = 180) -> tuple[list[dict], list[s
     for t in s.query(FinTxn).filter(FinTxn.booking_date >= date.today() - timedelta(days=days)):
         if matcher.category(t) is not None or sepa.normalize_iban(t.iban) in own:
             continue
+        if payee.merchant(t):
+            continue  # Händler steht nur im Verwendungszweck – der geht nie an die KI
         k = name_key(t)
         if not k:
             continue
@@ -308,7 +310,7 @@ def learn_page(request: Request, show: str = "", s: Session = Depends(get_sessio
     for t in recent:
         if t.id in sugg:
             c, p = sugg[t.id]
-            g = groups.setdefault(name_key(t), {"key": name_key(t), "name": t.name or t.purpose[:40], "cat": c, "p": p,
+            g = groups.setdefault(name_key(t), {"key": name_key(t), "name": payee.label(t, 40), "cat": c, "p": p,
                                                 "n": 0, "sum": 0.0})
             g["n"] += 1
             g["sum"] += t.amount
@@ -361,7 +363,7 @@ async def learn_sure(request: Request, s: Session = Depends(get_session)):
         if t.id in sugg and sugg[t.id][1] >= THRESHOLD:
             k = name_key(t)
             if k not in best or best[k][1] > sugg[t.id][1]:
-                best[k] = (sugg[t.id][0].id, sugg[t.id][1], t.name)
+                best[k] = (sugg[t.id][0].id, sugg[t.id][1], payee.label(t, 40))
     for k, (cid, p, label) in best.items():
         remember(s, k, cid, "lern", label, p)
     s.commit()

@@ -70,7 +70,7 @@ alle – auch künftigen – Umsätze dieses Empfängers (Regeln der Kategorien 
 <form method="post" action="/admin/finanzen/categories" class="card">
   <h2>Kategorien &amp; Regeln</h2>
   <p class="muted">Regeln: Wörter im Empfängernamen (Komma-getrennt), <code>zweck:…</code> für den Verwendungszweck, <code>iban:DE…</code> für ein
-  Konto, <code>*</code> als Platzhalter. Die längste passende Regel gewinnt; von Hand gesetzte Kategorien haben Vorrang.</p>
+  Konto, <code>*</code> als Platzhalter. Bei PayPal, Klarna und ähnlichen Diensten zählt zuerst der Händler aus dem Verwendungszweck. Die längste passende Regel gewinnt; von Hand gesetzte Kategorien haben Vorrang.</p>
   <div class="scroll"><table>
     <tr><th>Name</th><th>Art</th><th class="r">Limit €/Monat</th><th>Regeln</th><th>löschen</th></tr>
     {% for c in cats %}<tr>

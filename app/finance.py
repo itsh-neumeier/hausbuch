@@ -20,7 +20,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from . import sepa
+from . import payee, sepa
 from .db import Building, FinBalance, FinCategory, FinTxn, get_settings, save_settings
 
 KINDS = {"variabel": "Budget (variabel)", "fix": "Fixkosten", "einnahme": "Einnahmen", "ignorieren": "nicht zählen"}
@@ -138,7 +138,30 @@ class Matcher:
             self.cache[t.id] = c
         return c
 
+    def _by_merchant(self, t: FinTxn) -> Optional[FinCategory]:
+        """PayPal, Klarna …: Der Händler im Verwendungszweck zählt vor dem Zahlungsdienst."""
+        shop = payee.merchant(t)
+        text = norm(shop or t.purpose)
+        compact = text.replace(" ", "")  # Zweck kann mitten im Wort getrennt sein
+        services = set(payee.SERVICES)
+        best, best_len = None, 0
+        for c, rules in self.rules:
+            for r in rules:
+                if r.field not in ("name", "purpose") or services & set(r.text.split()):
+                    continue
+                size = len(r.text)
+                hit = bool(r.rx.search(norm(t.purpose) if r.field == "purpose" else text)) and (shop or size >= 4)
+                if (hit or (size >= 6 and r.text.replace(" ", "") in compact)) and size > best_len:
+                    best, best_len = c, size
+        if best is None and shop and self.memory:
+            from .learn import name_key
+
+            best = self.by_id.get(self.memory.get(name_key(t)))
+        return best
+
     def _match(self, t: FinTxn) -> Optional[FinCategory]:
+        if payee.service(t) and (c := self._by_merchant(t)) is not None:
+            return c
         name, purpose, iban = norm(t.name), norm(t.purpose), sepa.normalize_iban(t.iban)
         best, best_len = None, 0
         for c, rules in self.rules:
@@ -286,6 +309,8 @@ def periods(s: Session, today: date, txns: list, matcher: Matcher) -> list[Perio
 
 
 def _key(t: FinTxn) -> str:
+    if shop := payee.merchant(t):  # sonst wären alle PayPal-Zahlungen eine einzige „Dauerzahlung“
+        return norm(shop).strip() + ("+" if t.amount > 0 else "-")
     return (sepa.normalize_iban(t.iban) or norm(t.name).strip() or norm(t.purpose)[:30]) + ("+" if t.amount > 0 else "-")
 
 
@@ -310,7 +335,7 @@ def recurring(txns: list, matcher: Matcher, start: date) -> list[dict]:
         last3 = sorted(similar, key=lambda x: x[0].booking_date)[-3:]
         amount = round(median(t.amount for t, _ in last3), 2)
         c = last3[-1][1]
-        out.append({"key": key, "name": last3[-1][0].name or last3[-1][0].purpose[:40], "amount": amount,
+        out.append({"key": key, "name": payee.label(last3[-1][0], 40), "amount": amount,
                     "day": int(median(t.booking_date.day for t, _ in similar)), "category": c,
                     "kind": c.kind if c else ("einnahme" if amount > 0 else "fix"), "months": len(months)})
     return sorted(out, key=lambda r: r["amount"])
@@ -409,10 +434,10 @@ def overview(s: Session, today: Optional[date] = None) -> dict:
     for t in txns:
         if t.booking_date and t.booking_date >= hist_start and matcher.category(t) is None \
                 and sepa.normalize_iban(t.iban) not in own and net(t, adj):
-            u = uncategorized[norm(t.name).strip() or norm(t.purpose).strip()[:30]]
+            u = uncategorized[norm(payee.name(t)).strip() or norm(t.purpose).strip()[:30]]
             u["count"] += 1
             u["sum"] += net(t, adj)
-            u["name"] = t.name or t.purpose[:40]
+            u["name"] = payee.label(t, 40)
             u["example"] = t
     top_unc = sorted(uncategorized.values(), key=lambda u: u["sum"])[:15]
     return {
@@ -489,8 +514,8 @@ def _payees(items: list, adj: dict) -> list[dict]:
 
     rows: dict[str, dict] = {}
     for t in items:
-        k = norm(t.name).strip() or norm(t.purpose).strip()[:30]
-        r = rows.setdefault(k, {"name": t.name or t.purpose[:60] or "ohne Namen", "sum": 0.0, "off": 0.0, "n": 0, "last": None})
+        k = norm(payee.name(t)).strip() or norm(t.purpose).strip()[:30]
+        r = rows.setdefault(k, {"name": payee.label(t) or "ohne Namen", "sum": 0.0, "off": 0.0, "n": 0, "last": None})
         r["sum"] = round(r["sum"] + net(t, adj), 2) + 0.0
         r["off"] = round(r["off"] + abs(adj.get(t.id, 0.0)), 2)
         r["n"] += 1
@@ -601,7 +626,7 @@ def limit_rows(s: Session, today: Optional[date] = None) -> dict:
 
 def remember_rule(cat: FinCategory, t: FinTxn) -> str:
     """Empfänger als Regel übernehmen (Name; ohne Namen die IBAN)."""
-    words = norm(t.name).strip()
+    words = norm(payee.name(t)).strip()  # bei PayPal & Co. der Händler, nicht der Zahlungsdienst
     if words:
         words = " ".join(words.split()[:3])
         rule = words
@@ -719,7 +744,15 @@ async def finance_txn(request: Request, tid: int, s: Session = Depends(get_sessi
     if cat and form.get("remember"):
         rule = remember_rule(cat, t)
         if rule:
+            words = norm(rule).strip()
+            for other in s.query(FinCategory).filter(FinCategory.id != cat.id):  # letzte Entscheidung gilt
+                if any(r.field == "name" and r.text == words for r in parse_rules(other.rules)):
+                    other.rules = ", ".join(x.strip() for x in re.split(r"[,\n;]", other.rules)
+                                            if x.strip() and norm(x).strip() != words)
             t.category_id = None  # künftig per Regel
+            s.flush()
+            if (hit := Matcher(s).category(t)) is None or hit.id != cat.id:
+                t.category_id = cat.id  # eine genauere Regel greift: diesen Umsatz trotzdem fest zuordnen
             msg += f" · Regel „{rule}“ gemerkt"
     s.commit()
     back = str(form.get("back", ""))
