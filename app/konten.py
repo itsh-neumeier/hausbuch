@@ -76,6 +76,7 @@ def own_ibans(s: Session) -> set:
 # --------------------------------------------------------------------------- Umsätze speichern
 def store(s: Session, txns: list, snapshot: Optional[set] = None) -> int:
     """Umsätze aller eigenen Konten speichern (Dubletten über den Fingerabdruck, Vormerkungen ersetzen)."""
+    from . import notes
     from .bankimport import match_pending
 
     by_acc: dict[str, list] = {}
@@ -107,6 +108,7 @@ def store(s: Session, txns: list, snapshot: Optional[set] = None) -> int:
         if snapshot and iban in snapshot:
             for p in open_p:
                 if p.id not in kept:
+                    notes.detach(s, p.id)
                     s.delete(p)
     s.commit()
     return new
@@ -221,9 +223,9 @@ def _collapse(rows: list) -> tuple[list, dict]:
 
 
 def txn_rows(s: Session, iban: str = "", start: Optional[date] = None, end: Optional[date] = None, q: str = "",
-             art: str = "", kat: int = 0, matcher=None) -> list[dict]:
-    """Umsätze (ein Konto oder alle) mit Gegenseite, Kategorie und Lernvorschlag, neueste zuerst."""
-    from . import finance, learn, offsets
+             art: str = "", kat: int = 0, matcher=None, only: Optional[set] = None) -> list[dict]:
+    """Umsätze (ein Konto oder alle) mit Gegenseite, Kategorie und Lernvorschlag, neueste zuerst. ``only``: nur diese IDs."""
+    from . import finance, learn, notes, offsets
     from .db import FinTxn
 
     qry = s.query(AccountTxn)
@@ -235,8 +237,11 @@ def txn_rows(s: Session, iban: str = "", start: Optional[date] = None, end: Opti
         qry = qry.filter(AccountTxn.booking_date <= end)
     rows = qry.order_by(AccountTxn.pending.desc(), AccountTxn.booking_date.desc(), AccountTxn.id.desc()).all()
     hidden: dict = {}
-    if not iban:
+    if only is not None:
+        rows = [t for t in rows if t.id in only]
+    elif not iban:
         rows, hidden = _collapse(rows)
+    remarks = notes.Notes(s)
     nm, own = names(s), own_ibans(s)
     # Kategorien gibt es für das Konto der Finanzplanung
     fin = finance.finance_iban(s)
@@ -283,9 +288,10 @@ def txn_rows(s: Session, iban: str = "", start: Optional[date] = None, end: Opti
         r = {"t": t, "iban": t.account_iban, "account": nm.get(t.account_iban, "Konto"), "other_iban": other,
              "internal": internal, "title": (nm.get(other) if internal else "") or payee.label(t) or t.info or "Umsatz",
              "shop": payee.merchant(t),
-             "cat": cat, "show_cat": cat is not None and not (internal and finance.is_transfer_cat(cat)), "fin": f, "gegen": g, "sugg": None, "off": off if g is None or g.amount * t.amount > 0 else -off, "done": done, "links": []}
+             "cat": cat, "show_cat": cat is not None and not (internal and finance.is_transfer_cat(cat)), "fin": f, "gegen": g, "sugg": None, "off": off if g is None or g.amount * t.amount > 0 else -off, "done": done, "links": [],
+             "note": remarks.get(t) or (remarks.get(hidden[t.id]) if t.id in hidden else None)}
         if needle:
-            hay = " ".join([r["title"], t.name, t.purpose, t.info, cat.name if cat else ""]).lower()
+            hay = " ".join([r["title"], t.name, t.purpose, t.info, cat.name if cat else "", r["note"].text if r["note"] else ""]).lower()
             money = f"{abs(t.amount):.2f}".replace(".", ",")
             if needle not in hay and compact not in other.lower() and compact.replace(".", "") != money:
                 continue
@@ -383,12 +389,13 @@ def txns_csv(konto: str = "", q: str = "", tage: str = "90", art: str = "", kat:
     start, end = span(tage)
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";")
-    w.writerow(["Datum", "Konto", "IBAN", "Gegenseite", "IBAN Gegenseite", "Verwendungszweck", "Kategorie", "Betrag", "Status"])
+    w.writerow(["Datum", "Konto", "IBAN", "Gegenseite", "IBAN Gegenseite", "Verwendungszweck", "Kategorie", "Betrag", "Status", "Bemerkung"])
     for r in txn_rows(s, sepa.normalize_iban(konto), start, end, q, art, kat):
         t = r["t"]
         w.writerow([f"{t.booking_date:%d.%m.%Y}" if t.booking_date else "", safe(r["account"]), r["iban"], safe(r["title"]),
                     r["other_iban"], safe(" ".join(t.purpose.split())), safe(r["cat"].name) if r["cat"] else "",
-                    f"{t.amount:.2f}".replace(".", ","), "vorgemerkt" if t.pending else "gebucht"])
+                    f"{t.amount:.2f}".replace(".", ","), "vorgemerkt" if t.pending else "gebucht",
+                    safe(" ".join(r["note"].text.split())) if r["note"] else ""])
     return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="umsaetze.csv"', "Cache-Control": "no-store"})
 

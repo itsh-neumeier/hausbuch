@@ -7,7 +7,7 @@
 {% set fin_super = not request.state.auth_enabled or (me_ and (me_.is_super or me_.is_banking)) %}
 {% set fin_set = fp.startswith(('/admin/bank', '/admin/finanzen/lernen', '/admin/finanzen/einstellungen')) %}
 {% set tabs = [('/admin/finanzen', 'Übersicht', 'home', fp == '/admin/finanzen'),
-  ('/admin/finanzen/umsaetze', 'Umsätze', 'list', fp.startswith(('/admin/finanzen/umsaetze', '/admin/finanzen/konto', '/admin/finanzen/gegenrechnen'))),
+  ('/admin/finanzen/umsaetze', 'Umsätze', 'list', fp.startswith(('/admin/finanzen/umsaetze', '/admin/finanzen/konto', '/admin/finanzen/kommentare', '/admin/finanzen/gegenrechnen'))),
   ('/admin/finanzen/zahlung', 'Zahlungen', 'send', fp.startswith(('/admin/finanzen/zahlung', '/admin/finanzen/freigabe'))),
   ('/admin/reserves', 'Rücklagen', 'pot', fp.startswith('/admin/reserves')),
   ('/admin/finanzen/monat', 'Monat', 'chart', fp.startswith('/admin/finanzen/monat')),
@@ -33,7 +33,7 @@
 <nav class="f-bottom" aria-label="Finanzen">
   {% for href, label, ic, on in tabs[:4] %}<a href="{{ href }}" class="{{ 'on' if on }}"{% if on %} aria-current="page"{% endif %}>{{ icon(ic, 22) }}<span>{{ label }}</span></a>{% endfor %}
   <details class="f-more"><summary class="{{ 'on' if tabs[4:]|selectattr(3)|list }}">{{ icon('more', 22) }}<span>Mehr</span></summary>
-    <div>{% for href, label, ic, on in tabs[4:] %}<a href="{{ href }}" class="{{ 'on' if on }}">{{ icon(ic, 20) }}{{ label }}</a>{% endfor %}</div></details>
+    <div>{% for href, label, ic, on in tabs[4:] %}<a href="{{ href }}" class="{{ 'on' if on }}">{{ icon(ic, 20) }}{{ label }}</a>{% endfor %}<a href="/admin/finanzen/kommentare">{{ icon('note', 20) }}Bemerkungen</a></div></details>
 </nav>
 {% if fin_set %}
 <nav class="f-sub" aria-label="Einstellungen">

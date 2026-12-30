@@ -188,6 +188,21 @@ class AccountTxn(Base):
     imported_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
 
+class TxnNote(Base):
+    """Bemerkung zu einem Umsatz (AccountTxn); die Angaben zum Umsatz bleiben, falls eine Vormerkung wieder verschwindet."""
+
+    __tablename__ = "txn_notes"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    txn_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    text: Mapped[str] = mapped_column(Text, default="")
+    author: Mapped[str] = mapped_column(String(100), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+    account_iban: Mapped[str] = mapped_column(String(34), default="")
+    booking_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    amount: Mapped[float] = mapped_column(Float, default=0.0)
+    title: Mapped[str] = mapped_column(String(200), default="")
+
+
 class FinMemory(Base):
     """Lernspeicher der Kategorisierung: Empfänger (normalisiert) → Kategorie (bestätigt von Hand, KI oder Lernvorschlag)."""
 

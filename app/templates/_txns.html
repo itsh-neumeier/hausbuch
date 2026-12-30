@@ -3,13 +3,14 @@
 {% for day, rows in groups %}
 <div class="tx-day">{{ day }}</div>
 {% for r in rows %}{% set t = r.t %}
-<details class="tx">
+<details class="tx" id="t{{ t.id }}">
   <summary>
     <span class="tx-ic" {% if r.cat %}style="--c:{{ r.cat.color }}"{% endif %}>{% if r.internal %}{{ icon('swap', 18) }}{% else %}{{ r.title.strip()[:1]|upper }}{% endif %}</span>
     <span class="tx-main"><b>{{ r.title }}</b>
       <span class="tx-sub">{% if not single %}<span>{{ r.account }}</span>{% endif %}
         {% if r.internal %}<span>Umbuchung</span>{% endif %}{% if r.show_cat %}<span class="tx-cat"><i style="background:{{ r.cat.color }}"></i>{{ r.cat.name }}</span>{% elif r.internal %}{% elif r.sugg %}<span class="tx-hint">Vorschlag: {{ r.sugg[0].name }}</span>{% elif r.fin and not r.done %}<span class="tx-hint">ohne Kategorie</span>{% endif %}
-        {% if t.purpose and t.purpose != r.title %}<span class="tx-purpose">{{ t.purpose[:90] }}</span>{% endif %}</span></span>
+        {% if t.purpose and t.purpose != r.title %}<span class="tx-purpose">{{ t.purpose[:90] }}</span>{% endif %}</span>
+      {% if r.note %}<span class="tx-note">{{ icon('note', 16) }}<span>{{ r.note.text }}</span></span>{% endif %}</span>
     <span class="tx-amt{{ ' plus' if t.amount > 0 }}">{{ '+' if t.amount > 0 }}{{ t.amount|eur }}{% if r.off %}<small>{{ 'gegengerechnet' if r.done else (r.off|abs)|eur ~ ' gegengerechnet' if r.internal else 'zählt ' ~ (t.amount + r.off)|eur }}</small>{% endif %}</span>
   </summary>
   <div class="tx-more">
@@ -22,6 +23,13 @@
       <dt>Buchung</dt><dd>{{ t.booking_date.strftime('%d.%m.%Y') if t.booking_date else '–' }}{% if t.pending %} · vorgemerkt{% endif %}{% if t.info %} · {{ t.info }}{% endif %}{% if t.e2e %} · Ref. {{ t.e2e }}{% endif %}</dd>
       {% if r.links %}<dt>Gegengerechnet</dt><dd><ul class="tx-links">{% for l in r.links %}<li><b>{{ l.amount|eur }}</b> {{ 'mit' if r.gegen.amount < 0 else 'auf' }} {{ 'Umbuchung von ' ~ l.own if l.own else l.t|payee }}{% if l.t.booking_date %} <span class="muted">vom {{ l.t.booking_date.strftime('%d.%m.%Y') }}</span>{% endif %}</li>{% endfor %}</ul></dd>{% endif %}
     </dl>
+    <form method="post" action="/admin/finanzen/kommentar/{{ r.note.txn_id if r.note else t.id }}" class="tx-noteform">
+      <input type="hidden" name="row" value="{{ t.id }}">
+      <input type="hidden" name="back" value="{{ here }}">
+      <label for="n{{ t.id }}">Bemerkung{% if r.note %} <span class="muted">{{ r.note.author ~ ', ' if r.note.author }}{{ r.note.updated_at.strftime('%d.%m.%Y') }}</span>{% endif %}</label>
+      <textarea id="n{{ t.id }}" name="text" rows="2" maxlength="1000" placeholder="z. B. wofür das war">{{ r.note.text if r.note }}</textarea>
+      <button class="sec">{{ 'Bemerkung ändern' if r.note else 'Bemerkung speichern' }}</button>{% if r.note %}<span class="muted">Leeren und speichern löscht sie.</span>{% endif %}
+    </form>
     <div class="tx-act">
       {% if r.fin and not r.internal %}
       <form method="post" action="/admin/finanzen/txn/{{ r.fin.id }}">

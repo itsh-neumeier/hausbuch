@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Bemerkungen{% endblock %}
+{% block content %}
+{% set fin_title = 'Bemerkungen' %}
+{% set fin_sub = 'Alle Umsätze mit Bemerkung, neueste Buchung zuerst' %}
+{% include "_fin_head.html" %}
+<p class="f-chipline"><a href="/admin/finanzen/umsaetze">Zurück zu allen Umsätzen</a></p>
+{% if any %}
+<form method="get" action="/admin/finanzen/kommentare" class="f-filter">
+  <label class="f-search">{{ icon('search', 18) }}<input type="search" name="q" value="{{ q }}" placeholder="Bemerkung, Name, Zweck oder Betrag" aria-label="Bemerkungen durchsuchen"></label>
+  <button class="sec">Suchen</button>
+</form>
+{% endif %}
+<div class="card f-txlist">
+  {% if groups %}
+  <div class="f-sumline"><span>{{ n }} {{ 'Bemerkung' if n == 1 else 'Bemerkungen' }}</span></div>
+  {% include "_txns.html" %}
+  {% elif any and q %}<p class="muted">Keine Bemerkung passt zur Suche. <a href="/admin/finanzen/kommentare">Alle anzeigen</a></p>
+  {% elif not any %}<p class="muted">Noch keine Bemerkungen. Öffne unter <a href="/admin/finanzen/umsaetze">Umsätze</a> eine Zeile und trage dort eine Bemerkung ein.</p>
+  {% else %}<p class="muted">Keine Bemerkungen zu gebuchten Umsätzen.</p>{% endif %}
+</div>
+{% if lost %}
+<div class="card">
+  <h2>Ohne Umsatz</h2>
+  <p class="muted">Diese Vormerkungen hat die Bank wieder entfernt, ohne sie zu buchen.</p>
+  {% for x in lost %}
+  <div class="tx-lost"><div><b>{{ x.title or 'Umsatz' }}</b> <span class="muted">{{ x.amount|eur }}{% if x.booking_date %}, {{ x.booking_date.strftime('%d.%m.%Y') }}{% endif %} · {{ konto(x.account_iban, 'Konto') }}</span>
+    <span class="tx-note">{{ icon('note', 16) }}<span>{{ x.text }}</span></span></div>
+    <form method="post" action="/admin/finanzen/kommentare/{{ x.id }}/delete"><button class="sec">Löschen</button></form></div>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

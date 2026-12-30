@@ -363,6 +363,11 @@ html.js .panel:not(.on){display:none}
 .tx-act label{margin:0}.tx-act select{min-width:190px}
 .tx-act label.check{align-items:center;padding-bottom:9px}
 .tx-act button,.tx-act .btn{margin:0}
+.tx-note{display:flex;gap:6px;align-items:flex-start;margin-top:4px;font-size:.88rem;white-space:pre-line;overflow-wrap:anywhere}
+.tx-note svg{flex:none;margin-top:2px;color:var(--accent,var(--muted))}
+.tx-noteform{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin:0 0 14px;max-width:640px}
+.tx-noteform label,.tx-noteform textarea{width:100%;margin:0}.tx-noteform button{margin:0}
+.tx-lost{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
 .f-filter{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
 .f-filter>select{width:auto}
 .f-filter>button{margin:0}
@@ -372,7 +377,7 @@ html.js .panel:not(.on){display:none}
 .f-search input{padding-left:36px}
 .f-sumline{display:flex;gap:6px 24px;flex-wrap:wrap;font-size:.92rem;color:var(--muted)}
 .f-sumline b{color:var(--fg);font-variant-numeric:tabular-nums}.f-sumline b.pos{color:var(--ok)}.f-sumline b.neg{color:var(--danger)}
-.f-sumline a{margin-left:auto;display:inline-flex;gap:5px;align-items:center}
+.f-sumline a{display:inline-flex;gap:5px;align-items:center}.f-sumline a:first-of-type{margin-left:auto}
 .f-chipline{margin:0 0 12px}
 .f-chip{display:inline-block;padding:4px 12px;border:1px solid var(--line);border-radius:99px;background:var(--card);color:var(--fg);text-decoration:none;font-size:.9rem}
 .f-more-link{text-align:center;margin:16px 0 0}
