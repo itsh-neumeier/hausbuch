@@ -484,6 +484,9 @@ curl -X POST https://<host>/api/v1/notify -H 'X-Api-Key: imv_…' -H 'Content-Ty
 - `persist` (Standard `true`) zeigt die Nachricht zusätzlich als Mitteilung in „Mein Zuhause“, `false` = nur Push;
   `mail: true` zusätzlich per E-Mail. Außerdem `priority`, `category`, `pinned`, `event_start`/`event_end`, `remind`.
 - `GET /api/v1/ping` prüft den Schlüssel, `GET /api/v1/parties` liefert die erlaubten Gebäude und Parteien.
+- **Lesezugang zur Prüfung:** Ein Lese-Schlüssel (7, 30 oder 90 Tage gültig) erlaubt nur `GET /api/v1/check` über die
+  Verwaltungs-Domain: Töpfe, Rücklagen-Buchungen, offene Zuführungen, erkannte Rechnungen und die Einstellungen dazu.
+  IBANs gekürzt, Personennamen ersetzt, keine PIN oder Passwörter. „Ansehen, was gelesen wird“ zeigt genau diese Daten.
 - Fertige Beispiele zum Kopieren (curl, Home-Assistant-`rest_command` mit Automation, n8n-Flow) stehen auf der Seite.
   Höchstens 60 Aufrufe pro Minute und Schlüssel.
 

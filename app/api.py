@@ -20,7 +20,7 @@ import hashlib
 import hmac
 import json
 import secrets
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -35,6 +35,7 @@ router = APIRouter()
 PREFIX = "imv_"
 key_throttle = auth.Throttle(limit=60, window=60)  # je Schlüssel 60 Aufrufe pro Minute
 bad_throttle = auth.Throttle(limit=10, window=300)  # falsche Schlüssel je IP
+READ_DAYS = (7, 30, 90)  # Gültigkeit der Lese-Schlüssel
 AUDIENCES = ("tenants", "admins", "all")
 
 
@@ -42,10 +43,12 @@ def _hash(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
-def new_key(s: Session, name: str, building_ids: list[int], allow_admins: bool = True) -> tuple[ApiKey, str]:
+def new_key(s: Session, name: str, building_ids: list[int], allow_admins: bool = True, kind: str = "notify",
+            days: int = 0) -> tuple[ApiKey, str]:
     raw = PREFIX + secrets.token_urlsafe(32)
     k = ApiKey(name=name, prefix=raw[:12], key_hash=_hash(raw), building_ids=sorted(set(building_ids)),
-               allow_admins=allow_admins, active=True)
+               allow_admins=allow_admins, active=True, kind=kind,
+               expires_at=datetime.now() + timedelta(days=days) if days else None)
     s.add(k)
     s.commit()
     return k, raw
@@ -58,7 +61,8 @@ def _key_from_request(request: Request) -> str:
     return key
 
 
-def authenticate(request: Request, s: Session) -> ApiKey:
+def authenticate(request: Request, s: Session, kind: str = "notify") -> ApiKey:
+    """Schlüssel prüfen. Jede Art darf nur ihre eigenen Aufrufe: Lese-Schlüssel senden nichts, Webhook-Schlüssel lesen nichts."""
     ip = request.client.host if request.client else "?"
     if bad_throttle.blocked(ip):
         raise HTTPException(429, "Zu viele ungültige Schlüssel – bitte später erneut versuchen.")
@@ -67,6 +71,10 @@ def authenticate(request: Request, s: Session) -> ApiKey:
     if k is None or not k.active or not hmac.compare_digest(k.key_hash, _hash(raw)):
         bad_throttle.hit(ip)
         raise HTTPException(401, "Ungültiger oder fehlender API-Schlüssel (Header X-Api-Key).")
+    if k.expires_at and k.expires_at < datetime.now():
+        raise HTTPException(401, "Dieser Schlüssel ist abgelaufen.")
+    if (k.kind or "notify") != kind:
+        raise HTTPException(403, "Dieser Schlüssel gilt nicht für diesen Aufruf.")
     if key_throttle.blocked(str(k.id)):
         raise HTTPException(429, "Zu viele Aufrufe – höchstens 60 pro Minute.")
     key_throttle.hit(str(k.id))
@@ -267,6 +275,7 @@ def keys_page(request: Request, new: str = "", s: Session = Depends(get_session)
     buildings = s.query(Building).order_by(Building.sort, Building.id).all()
     parties_ = s.query(Party).filter(Party.active.is_(True)).order_by(Party.sort, Party.id).all()
     resp = _page(request, "api_keys.html", keys=keys, buildings=buildings, bnames={b.id: b.label for b in buildings},
+                 now=datetime.now(), read_days=READ_DAYS,
                  parties=parties_, base=_base_url(request), new_key=request.cookies.get("nk_newkey", "") if new else "",
                  cats=notify.CATEGORIES, prios=notify.PRIORITIES, ex=examples(_base_url(request)))
     resp.delete_cookie("nk_newkey", path="/admin/api-keys")
@@ -279,7 +288,11 @@ async def key_create(request: Request, s: Session = Depends(get_session)):
     form = await request.form()
     name = str(form.get("name", "")).strip()[:100] or "Webhook"
     blds = [int(x) for x in form.getlist("building_ids") if str(x).isdigit()]
-    _, raw = new_key(s, name, blds, allow_admins=bool(form.get("allow_admins")))
+    if form.get("kind") == "read":
+        days = int(form.get("days")) if str(form.get("days")) in map(str, READ_DAYS) else 30
+        _, raw = new_key(s, name, blds, allow_admins=False, kind="read", days=days)
+    else:
+        _, raw = new_key(s, name, blds, allow_admins=bool(form.get("allow_admins")))
     # Schlüssel nur einmal anzeigen: kurzlebiges Cookie statt URL (landet nicht in Logs/Verlauf)
     resp = _redirect("/admin/api-keys?new=1", f"Schlüssel „{name}“ angelegt – jetzt kopieren, er wird nur einmal angezeigt.")
     resp.set_cookie("nk_newkey", raw, max_age=120, httponly=True, samesite="strict", path="/admin/api-keys",

@@ -3,7 +3,7 @@
 {% block content %}
 <h1>API &amp; Webhooks</h1>
 <p class="muted">Benachrichtigungen von außen auslösen – z. B. aus <b>n8n</b> oder <b>Home Assistant</b>: an einzelne Parteien,
-an alle Mieter (Broadcast), an die Verwalter oder an alle. Jeder Aufruf braucht einen API-Schlüssel.</p>
+an alle Mieter (Broadcast), an die Verwalter oder an alle. Jeder Aufruf braucht einen API-Schlüssel. Ein <a href="#lesen">Lese-Schlüssel</a> erlaubt nur eine Prüfung der Rücklagen.</p>
 
 {% if new_key %}
 <div class="card" style="border:2px solid #16a34a">
@@ -18,13 +18,13 @@ an alle Mieter (Broadcast), an die Verwalter oder an alle. Jeder Aufruf braucht 
   <h2 style="margin-top:0">Schlüssel</h2>
   {% if keys %}
   <div class="scroll"><table>
-    <tr><th>Name</th><th>Schlüssel</th><th>Gebäude</th><th>Verwalter</th><th>Zuletzt genutzt</th><th></th></tr>
+    <tr><th>Name</th><th>Schlüssel</th><th>Gebäude</th><th>Darf</th><th>Zuletzt genutzt</th><th></th></tr>
     {% for k in keys %}
     <tr{% if not k.active %} class="muted"{% endif %}>
       <td><b>{{ k.name }}</b>{% if not k.active %} <span class="badge">gesperrt</span>{% endif %}</td>
       <td><code>{{ k.prefix }}…</code></td>
       <td>{% if k.building_ids %}{% for bid in k.building_ids %}{{ bnames.get(bid, bid) }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}alle{% endif %}</td>
-      <td>{{ 'ja' if k.allow_admins else 'nein' }}</td>
+      <td>{% if k.kind == 'read' %}nur lesen{% if k.expires_at %}<br><span class="muted">{{ 'abgelaufen' if k.expires_at < now else 'bis' }} {{ k.expires_at.strftime('%d.%m.%Y') }}</span>{% endif %}{% else %}benachrichtigen{% if k.allow_admins %}, auch Verwalter{% endif %}{% endif %}</td>
       <td>{{ k.last_used.strftime('%d.%m.%Y %H:%M') if k.last_used else '–' }}{% if k.uses %} · {{ k.uses }}×{% endif %}</td>
       <td style="white-space:nowrap">
         <form method="post" action="/admin/api-keys/{{ k.id }}/toggle" style="display:inline"><button class="sec">{{ 'Sperren' if k.active else 'Aktivieren' }}</button></form>
@@ -35,7 +35,7 @@ an alle Mieter (Broadcast), an die Verwalter oder an alle. Jeder Aufruf braucht 
   </table></div>
   {% else %}<p class="muted">Noch kein Schlüssel angelegt.</p>{% endif %}
 
-  <h3>Neuen Schlüssel anlegen</h3>
+  <h3>Neuen Schlüssel für Benachrichtigungen anlegen</h3>
   <form method="post" action="/admin/api-keys">
     <label>Name (wofür?)</label>
     <input type="text" name="name" placeholder="z. B. Home Assistant, n8n" maxlength="100" required>
@@ -48,6 +48,28 @@ an alle Mieter (Broadcast), an die Verwalter oder an alle. Jeder Aufruf braucht 
     <div class="check"><input type="checkbox" name="allow_admins" id="aa" checked><label for="aa" style="margin:0">darf auch Verwalter benachrichtigen</label></div>
     <button>Schlüssel erzeugen</button>
   </form>
+</div>
+
+<div class="card" id="lesen">
+  <h2 style="margin-top:0">Lesezugang zur Prüfung</h2>
+  <p>Ein Lese-Schlüssel zeigt Töpfe, Rücklagen-Buchungen, offene Zuführungen, erkannte Rechnungen zu den Töpfen und die
+  Einstellungen dazu. Ändern, Überweisen und Benachrichtigen gehen damit nicht. IBANs sind gekürzt, Namen von Personen ersetzt,
+  PIN und Passwörter nicht enthalten. Der Schlüssel läuft von selbst ab.</p>
+  <form method="post" action="/admin/api-keys">
+    <input type="hidden" name="kind" value="read">
+    <label for="rk-name">Name (wofür?)</label>
+    <input type="text" id="rk-name" name="name" value="Prüfung" maxlength="100" required>
+    <label for="rk-days">Gültig</label>
+    <select id="rk-days" name="days">{% for d in read_days %}<option value="{{ d }}" {% if d == 30 %}selected{% endif %}>{{ d }} Tage</option>{% endfor %}</select>
+    {% if buildings|length > 1 %}
+    <label>Nur für Gebäude (leer = alle)</label>
+    <div class="waste-kinds">
+    {% for b in buildings %}<label class="waste-kind" style="--wc:#2563eb"><input type="checkbox" name="building_ids" value="{{ b.id }}">{{ b.label }}</label>{% endfor %}
+    </div>
+    {% endif %}
+    <button>Lese-Schlüssel erzeugen</button> <a class="btn sec" href="/admin/api-keys/vorschau" target="_blank" rel="noopener">Ansehen, was gelesen wird</a>
+  </form>
+  <p class="muted">Aufruf: <code>GET {{ base }}/api/v1/check</code> mit Header <code>X-Api-Key</code></p>
 </div>
 
 <div class="card">

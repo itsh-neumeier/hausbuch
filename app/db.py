@@ -239,6 +239,8 @@ class ApiKey(Base):
     key_hash: Mapped[str] = mapped_column(String(64), index=True)
     building_ids: Mapped[list] = mapped_column(JSON, default=list)  # leer = alle Gebäude
     allow_admins: Mapped[bool] = mapped_column(Boolean, default=True)  # darf auch Verwalter benachrichtigen
+    kind: Mapped[str] = mapped_column(String(10), default="notify")  # notify = nur benachrichtigen | read = nur Prüfung lesen
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)  # Lese-Schlüssel laufen immer ab
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
     last_used: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)

@@ -1,0 +1,134 @@
+"""Lesezugang zur Prüfung: ``GET /api/v1/check`` mit einem eigenen API-Schlüssel (Art „lesen“, läuft ab).
+
+Liefert Rücklagen-Töpfe, Buchungen, offene Zuführungen und Gutschriften, Umlagen/Fixkosten und die Einstellungen dazu.
+Nur diese ausdrücklich aufgezählten Felder gehen raus: keine PIN, Passwörter oder Schlüssel, keine Kontoumsätze außer
+erkannten Rechnungen zu einem Topf. IBANs sind gekürzt, Namen von Personen ersetzt, Anteile nur als Eigentümer/Mieter."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from datetime import date, datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import Response
+from sqlalchemy.orm import Session
+
+from . import learn, reserves
+from .accounts import require_admin
+from .api import authenticate
+from .db import Allocation, Billing, Building, FixedCost, ReserveEntry, SelfLoan, SepaExport, get_session
+from .service import for_building
+
+router = APIRouter()
+ENTRIES = 300  # neueste Buchungen je Gebäude
+_IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}\b", re.I)
+
+
+class Scrub:
+    """Freitext ohne IBANs und Personennamen."""
+
+    def __init__(self, s: Session):
+        self.words = learn.persons(s) - {"EIGENTUEMER", "MIETER", "PARTEI", "WOHNUNG"}
+
+    def __call__(self, text) -> str:
+        text = _IBAN.sub(lambda m: "…" + m[0].replace(" ", "")[-4:], str(text or ""))
+        return re.sub(r"[^\W\d_]{4,}", lambda m: "[Name]" if learn.norm(m[0]) in self.words else m[0], text)
+
+
+def _d(x) -> str:
+    return x.isoformat()[:10] if x else ""
+
+
+def _shares(s: Session, bld: Building, refs: dict) -> list[dict]:
+    """Anteile Eigentümer/Mieter je Position mit Rücklage in den letzten abgeschlossenen Abrechnungen."""
+    out = []
+    q = s.query(Billing).filter(Billing.status == "final", Billing.building_id == bld.id)
+    for b in q.order_by(Billing.period_start.desc(), Billing.id.desc()).limit(6):
+        per: dict = {}
+        for rp in (b.result or {}).get("parties", []):
+            who = "eigentuemer" if rp.get("is_owner") else "mieter"
+            for ln in rp.get("lines", []):
+                ref = ln.get("ref") or next((r for r, p in refs.items() if p.name == ln.get("label")), "")
+                if ref in refs:
+                    row = per.setdefault(ref, {"eigentuemer": 0.0, "mieter": 0.0})
+                    row[who] = round(row[who] + float(ln.get("amount") or 0), 2)
+        out.append({"id": b.id, "von": _d(b.period_start), "bis": _d(b.period_end), "anteile": per})
+    return out
+
+
+def building_report(s: Session, bld: Building, clean: Scrub) -> dict:
+    pos = reserves.positions(s, bld)
+    bal = reserves.balances(s, bld)
+    plans = {f"rp:{p.id}": p for p in reserves.plans(s, bld)}
+    costs = [(f"fc:{c.id}", c) for c in for_building(s.query(FixedCost), FixedCost, bld.id).order_by(FixedCost.id)]
+    allocs = [(f"al:{a.id}", a) for a in for_building(s.query(Allocation), Allocation, bld.id).order_by(Allocation.id)]
+    entries = s.query(ReserveEntry).filter(ReserveEntry.building_id == bld.id)
+    return {
+        "gebaeude": clean(bld.code) or str(bld.id),
+        "einstellungen": {"eigentuemeranteil_zuruecklegen": bool(bld.reserve_owner), "ruecklagen_ab": bld.reserve_start,
+                          "auftraege_per_fints": bool(bld.fints_submit), "monatslauf": bool(bld.sepa_mail),
+                          "monatslauf_tag": bld.sepa_mail_day, "ruecklagenkonto_ohne_datei": bool(bld.reserve_no_file)},
+        "ruecklagenkonto": {"stand": bld.bank_reserve_balance, "datum": _d(bld.bank_reserve_date),
+                            "toepfe_summe": round(sum(r["total"] for r in bal), 2)},
+        "toepfe": [{"ref": r["ref"], "name": clean(r["name"]), "stand": r["total"], "eingang": r["in"], "ausgang": r["out"],
+                    "vorgemerkt_ein": r["planned_in"], "vorgemerkt_aus": r["planned_out"], "aktiv": r["ref"] in pos} for r in bal],
+        "feste_ruecklagen": [{"ref": ref, "name": clean(p.name), "jahresbetrag": p.annual_amount, "rhythmus_monate": p.interval,
+                              "rate": p.rate, "ab": p.start, "faellig": clean(p.due_note), "bereich": p.category, "weg": p.funding,
+                              "dauerauftrag": p.standing_order, "rechnung_von": clean(p.payee_rules),
+                              "stichworte": clean(p.keywords), "aktiv": bool(p.active)} for ref, p in plans.items()],
+        "fixkosten": [{"ref": ref, "name": clean(c.name), "betrag": c.amount_gross, "verteilung": c.split,
+                       "parteien": len(c.party_ids or []) or "alle", "ruecklage": bool(c.reserve), "aktiv": bool(c.active),
+                       "rechnung_von": clean(c.payee_rules)} for ref, c in costs],
+        "umlagen": [{"ref": ref, "name": clean(a.name), "art": a.source_type, "betrag_oder_preis": a.default_amount,
+                     "ruecklage": bool(a.reserve), "aktiv": bool(a.active), "rechnung_von": clean(a.payee_rules)}
+                    for ref, a in allocs],
+        "abrechnungen": _shares(s, bld, {k: p for k, p in pos.items() if k.startswith(("fc:", "al:"))}),
+        "buchungen_gesamt": entries.count(),
+        "buchungen": [{"id": e.id, "ref": e.ref, "datum": _d(e.booking_date), "betrag": e.amount, "art": e.kind,
+                       "monat": e.period, "abrechnung": e.billing_id, "auftrag": e.export_id, "im_kontoauszug": bool(e.bank_line_id),
+                       "text": clean(e.note)}
+                      for e in entries.order_by(ReserveEntry.booking_date.desc(), ReserveEntry.id.desc()).limit(ENTRIES)],
+        "offene_zufuehrungen": [{"ref": i.pos.ref, "betrag": i.amount, "monat": _d(i.month)[:7],
+                                 "wer": "" if not i.party else "eigentuemer" if i.party.get("is_owner") else "mieter"}
+                                for i in reserves.pending(s, bld)],
+        "rechnungen_vom_hauptkonto": [{"ref": r["ref"], "datum": _d(r["txn"].booking_date), "empfaenger": clean(r["txn"].name),
+                                       "zweck": clean(r["txn"].purpose), "betrag": r["bill"], "erstattet": r["covered"],
+                                       "offen": 0.0 if r["probable"] else r["amount"]} for r in reserves.open_refunds(s, bld)],
+        "auftraege": [{"id": x.id, "art": x.kind, "ausfuehrung": _d(x.exec_date), "anzahl": x.count, "summe": x.total,
+                       "status": x.status} for x in s.query(SepaExport).filter(SepaExport.building_id == bld.id)
+                      .order_by(SepaExport.id.desc()).limit(30)],
+        "selbstkredite": [{"id": ln.id, "name": clean(ln.name), "betrag": ln.amount, "monate": ln.months, "ab": ln.start,
+                           "status": ln.status, "offen": reserves.loan_state(s, ln)["open"]}
+                          for ln in s.query(SelfLoan).filter(SelfLoan.building_id == bld.id).order_by(SelfLoan.id)],
+        "offene_kontozeilen": len(reserves.open_lines(s, bld)),
+    }
+
+
+def report(s: Session, building_ids: list) -> dict:
+    q = s.query(Building).order_by(Building.sort, Building.id)
+    if building_ids:
+        q = q.filter(Building.id.in_(building_ids))
+    clean = Scrub(s)
+    return {"version": os.getenv("APP_VERSION", "dev")[:12], "stand": datetime.now().isoformat(timespec="minutes"),
+            "heute": date.today().isoformat(), "gebaeude": [building_report(s, b, clean) for b in q]}
+
+
+def _json(data: dict) -> Response:
+    return Response(json.dumps(data, ensure_ascii=False, indent=1), media_type="application/json; charset=utf-8",
+                    headers={"Cache-Control": "no-store"})
+
+
+@router.get("/api/v1/check")
+def check(request: Request, s: Session = Depends(get_session)):
+    if getattr(request.state, "area", "") == "tenant":  # nur über die Verwaltungs-Domain
+        raise HTTPException(404)
+    k = authenticate(request, s, "read")
+    return _json(report(s, k.building_ids or []))
+
+
+@router.get("/admin/api-keys/vorschau", dependencies=[Depends(require_admin)])
+def preview(s: Session = Depends(get_session)):
+    """Genau das, was ein Lese-Schlüssel (alle Gebäude) sieht."""
+    return _json(report(s, []))
