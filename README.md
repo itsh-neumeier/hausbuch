@@ -338,6 +338,11 @@ die Umsätze wieder dem richtigen Topf zu. Alte Schreibweisen trägt man unter �
 - Zu jedem Umsatz schlägt die App die passende Überweisung vor. ★ heißt gleiche End-to-End- bzw. Sammler-Referenz.
   Du bestätigst den Vorschlag oder wählst eine andere Buchung; eindeutige Treffer lassen sich gesammelt bestätigen.
 - Sind alle Überweisungen einer SEPA-Datei gefunden, gilt sie automatisch als ausgeführt.
+- Ein eingereichter Auftrag steht als **unterwegs** neben dem Topf und zählt erst, wenn die Buchung im Auszug des
+  Rücklagenkontos steht. Buchungen mit eindeutiger Referenz ordnet die App beim Abruf selbst zu.
+- Fehlt die Buchung drei Bankarbeitstage nach der Ausführung, warnt die App (Rücklagen, „Zu erledigen“, Kassenprüfung
+  und einmal per Push). Erst im Online-Banking prüfen, dann „Ist angekommen“ oder „Wurde nicht ausgeführt“ wählen.
+  Ohne Kontoauszug des Rücklagenkontos zählt wie bisher die bestätigte Ausführung.
 - „Noch nicht im Kontoauszug gefunden“ zeigt, was noch offen ist.
 - Fremde Umsätze (z. B. Zinsen oder frühere Gutschriften) lassen sich einer Position zubuchen oder ausblenden.
 
@@ -423,7 +428,7 @@ Direkte Verbindung zur Bank (FinTS 3.0, PIN/TAN, z. B. Sparkasse mit S-pushTAN),
   und meldet sich sonst per Push. Die Mail kommt dann ohne XML-Anhang.
 - **Aufträge einreichen:** offene SEPA-Aufträge der App (Sammelauftrag Rücklagen, Gutschriften, Überweisung vom
   Sparkonto mit Kennung) mit TAN freigeben. Eine Zukunfts-Ausführung geht als Termin(sammel)überweisung, oder du wählst
-  „sofort ausführen“. Danach gilt der Auftrag in den Rücklagen automatisch als ausgeführt. Erlaubt die Bank keine
+  „sofort ausführen“. Danach gilt der Auftrag als eingereicht und zählt in den Töpfen, sobald das Geld gebucht ist. Erlaubt die Bank keine
   Sammelüberweisung, werden die Überweisungen einzeln eingereicht.
 - **Kontonamen:** Jedes Konto bekommt einen frei wählbaren Namen (z. B. „Hauptkonto“, „Tagesgeld“). Der Name
   erscheint überall unter Finanzen, auch als Gegenseite bei Überträgen zwischen eigenen Konten.

@@ -364,7 +364,9 @@ class SepaExport(Base):
     filename: Mapped[str] = mapped_column(String(100), default="")
     xml: Mapped[str] = mapped_column(Text, default="")
     created_by: Mapped[str] = mapped_column(String(100), default="")
-    status: Mapped[str] = mapped_column(String(10), default="open")  # open = erzeugt | done = Ausführung bestätigt
+    status: Mapped[str] = mapped_column(String(10), default="open")  # open = erzeugt | done = eingereicht/ausgeführt
+    arrived: Mapped[bool] = mapped_column(Boolean, default=False)  # von Hand bestätigt: Geld ist auf dem Konto
+    late_notified: Mapped[bool] = mapped_column(Boolean, default=False)  # Warnung „nicht angekommen“ schon verschickt
     manual: Mapped[bool] = mapped_column(Boolean, default=False)  # statt Datei: eine Einzelüberweisung von Hand
     manual_purpose: Mapped[str] = mapped_column(String(140), default="")  # Verwendungszweck mit Kennung
     token: Mapped[str] = mapped_column(String(16), default="", index=True)  # zufällige Kennung, z. B. RG-K7QX9M2T

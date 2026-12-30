@@ -234,6 +234,14 @@ def collect(s: Session, p: Pseudo) -> tuple[dict, list[dict]]:
                                   [g], [{"bezeichnung": "Summe", "betrag": round(sum(l.amount for l in lines), 2)}],
                                   f"{len(lines)} Umsätze des Rücklagen-/Hauptkontos sind keinem Topf zugeordnet.",
                                   "Unter Rücklagen → Kontoabgleich zuordnen oder ausblenden."))
+        for t in reserves.transit(s, bld, match=True):
+            if t["late"]:
+                rules.append(_finding("Geld nicht angekommen", "abgleich", "hoch",
+                                      [p.tok("B", f"ex{t['ex'].id}", t["ex"].filename or f"Auftrag {t['ex'].id}")],
+                                      [{"bezeichnung": "Summe", "betrag": abs(t["sum"])}],
+                                      f"{t['ex'].filename or 'Auftrag'} vom {t['due']:%d.%m.%Y} wurde eingereicht, steht aber "
+                                      "nicht im Auszug des Rücklagenkontos.",
+                                      "Im Online-Banking prüfen, ob der Auftrag ausgeführt wurde. Nicht ungeprüft neu einreichen."))
         old = [e for e in s.query(SepaExport).filter(SepaExport.building_id == bld.id, SepaExport.status == "open")
                if e.created_at and e.created_at < datetime.now() - timedelta(days=7)]
         for e in old:

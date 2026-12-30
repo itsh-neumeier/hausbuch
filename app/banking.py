@@ -738,7 +738,12 @@ def _process_order(s: Session, acc: BankAccess, job: Job) -> str:
         when = max(order.exec_date, date.today())
         ex.status, ex.confirmed_at, ex.confirmed_by = "done", datetime.now(), f"FinTS ({job.user or 'App'})"
         s.query(ReserveEntry).filter(ReserveEntry.export_id == ex.id).update({ReserveEntry.booking_date: when})
-        msg += " · in den Rücklagen als ausgeführt bestätigt"
+        from . import reserves
+
+        s.flush()
+        bld = s.get(Building, ex.building_id) if ex.building_id else None
+        msg += " · zählt in den Töpfen, sobald das Geld gebucht ist" if reserves.transit_ids(s, bld) \
+            else " · in den Rücklagen als ausgeführt bestätigt"
     if notes:
         msg += " · Bank: " + "; ".join(n for n in notes if n)[:300]
     rest = [(st, r) for st, r in pairs if st[0] in ("fetch", "balance")]

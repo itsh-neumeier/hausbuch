@@ -73,7 +73,8 @@ def building_report(s: Session, bld: Building, clean: Scrub) -> dict:
         "ruecklagenkonto": {"stand": bld.bank_reserve_balance, "datum": _d(bld.bank_reserve_date),
                             "toepfe_summe": round(sum(r["total"] for r in bal), 2)},
         "toepfe": [{"ref": r["ref"], "name": clean(r["name"]), "stand": r["total"], "eingang": r["in"], "ausgang": r["out"],
-                    "vorgemerkt_ein": r["planned_in"], "vorgemerkt_aus": r["planned_out"], "aktiv": r["ref"] in pos} for r in bal],
+                    "vorgemerkt_ein": r["planned_in"], "vorgemerkt_aus": r["planned_out"], "unterwegs": r["transit"],
+                    "aktiv": r["ref"] in pos} for r in bal],
         "feste_ruecklagen": [{"ref": ref, "name": clean(p.name), "jahresbetrag": p.annual_amount, "rhythmus_monate": p.interval,
                               "rate": p.rate, "ab": p.start, "faellig": clean(p.due_note), "bereich": p.category, "weg": p.funding,
                               "dauerauftrag": p.standing_order, "rechnung_von": clean(p.payee_rules),
@@ -88,6 +89,7 @@ def building_report(s: Session, bld: Building, clean: Scrub) -> dict:
         "buchungen_gesamt": entries.count(),
         "buchungen": [{"id": e.id, "ref": e.ref, "datum": _d(e.booking_date), "betrag": e.amount, "art": e.kind,
                        "monat": e.period, "abrechnung": e.billing_id, "auftrag": e.export_id, "im_kontoauszug": bool(e.bank_line_id),
+                       "im_auszug_hauptkonto": bool(e.main_line_id),
                        "text": clean(e.note)}
                       for e in entries.order_by(ReserveEntry.booking_date.desc(), ReserveEntry.id.desc()).limit(ENTRIES)],
         "offene_zufuehrungen": [{"ref": i.pos.ref, "betrag": i.amount, "monat": _d(i.month)[:7],
@@ -96,6 +98,9 @@ def building_report(s: Session, bld: Building, clean: Scrub) -> dict:
         "rechnungen_vom_hauptkonto": [{"ref": r["ref"], "datum": _d(r["txn"].booking_date), "empfaenger": clean(r["txn"].name),
                                        "zweck": clean(r["txn"].purpose), "betrag": r["bill"], "erstattet": r["covered"],
                                        "offen": 0.0 if r["probable"] else r["amount"]} for r in reserves.open_refunds(s, bld)],
+        "unterwegs": [{"auftrag": t["ex"].id, "summe": t["sum"], "faellig": _d(t["due"]), "buchungen": t["n"], "von": t["of"],
+                       "abbuchung_gefunden": t["main"], "umsatz_wartet_auf_zuordnung": t["match"], "nicht_angekommen": t["late"]}
+                      for t in reserves.transit(s, bld, match=True)],
         "auftraege": [{"id": x.id, "art": x.kind, "ausfuehrung": _d(x.exec_date), "anzahl": x.count, "summe": x.total,
                        "status": x.status} for x in s.query(SepaExport).filter(SepaExport.building_id == bld.id)
                       .order_by(SepaExport.id.desc()).limit(30)],

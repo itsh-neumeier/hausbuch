@@ -452,6 +452,9 @@ def todos(s: Session, d: dict, res: list, exports: list) -> list[dict]:
             eur(sum(e["ex"].total for e in exports)), "/admin/finanzen/zahlung#auftraege")
     for r in res:
         b, base = r["bld"], f"/admin/reserves?building={r['bld'].id}"
+        if late := [t for t in reserves.transit(s, b, match=True) if t["late"]]:
+            add("hoch", "Rücklagen: Geld nicht angekommen", f"{eur(sum(abs(t['sum']) for t in late))} eingereicht, aber nicht gebucht",
+                base + "#toepfe")
         refunds = [x for x in reserves.open_refunds(s, b) if not x["probable"] and x["amount"] >= 0.01]
         if refunds:
             add("mittel", "Gutschriften aus Rücklagen holen",

@@ -17,6 +17,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from . import bankimport, render as rnd, scope, sepa
@@ -237,8 +238,10 @@ def loan_rates(ln) -> list[float]:
 
 def loan_state(s: Session, ln) -> dict:
     es = s.query(ReserveEntry).filter(ReserveEntry.ref == f"kr:{ln.id}").all()
+    waiting = transit_ids(s, s.get(Building, ln.building_id)) if es and ln.building_id else set()
     paid_out = round(-sum(e.amount for e in es if e.amount < 0), 2)
-    repaid = round(sum(e.amount for e in es if e.amount > 0 and e.export_id not in open_exports_any(s)), 2)
+    repaid = round(sum(e.amount for e in es if e.amount > 0 and e.export_id not in open_exports_any(s)
+                       and e.id not in waiting), 2)
     done = {e.period for e in es if e.kind == "in" and e.period}
     return {"paid_out": paid_out, "repaid": repaid, "open": round(paid_out - repaid, 2), "done": done,
             "rates": loan_rates(ln)}
@@ -379,32 +382,114 @@ def open_exports(s: Session, building: Building) -> set[int]:
                                                           SepaExport.status != "done")}
 
 
+LATE_DAYS = 3  # Bankarbeitstage, nach denen eine Überweisung auf dem Rücklagenkonto gebucht sein muss
+
+
+def _covered_from(s: Session, building: Optional[Building]) -> Optional[date]:
+    """Ab wann Umsätze des Rücklagenkontos vorliegen; None = ohne Kontoauszug, dann zählt die bestätigte Ausführung."""
+    if building is None or building.bank_reserve_date is None:
+        return None
+    return s.query(func.min(BankLine.booking_date)).filter(BankLine.building_id == building.id,
+                                                           BankLine.account == "reserve").scalar()
+
+
+def transit(s: Session, building: Optional[Building], match: bool = False) -> list[dict]:
+    """Eingereichte Aufträge, deren Geld noch nicht im Auszug des Rücklagenkontos steht. Die Bank nimmt einen Auftrag nur an;
+    ob er ausgeführt wurde, zeigt erst die Buchung. „late“ = der Auszug reicht weit genug, die Buchung fehlt trotzdem."""
+    first = _covered_from(s, building)
+    if first is None:
+        return []
+    found = set()
+    if match:  # passender Umsatz ist da, aber noch nicht zugeordnet
+        for ln in open_lines(s, building):
+            if ln.account == "reserve":
+                found |= {c["value"] for c in candidates(s, ln) if c["score"] >= 60 and c["value"][0] in "ex"}
+    out = []
+    for ex in s.query(SepaExport).filter(SepaExport.building_id == building.id, SepaExport.status == "done",
+                                         SepaExport.arrived.isnot(True)).order_by(SepaExport.id):
+        es = s.query(ReserveEntry).filter(ReserveEntry.export_id == ex.id).all()
+        rest = [e for e in es if e.bank_line_id is None]
+        due = max((e.booking_date for e in rest if e.booking_date), default=ex.exec_date)
+        if not rest or due is None or due < first:
+            continue
+        limit = due
+        for _ in range(LATE_DAYS):
+            limit = sepa.next_business_day(limit)
+        hit = f"x:{ex.id}" in found or any(f"e:{e.id}" in found for e in rest)
+        out.append({"ex": ex, "ids": {e.id for e in rest}, "n": len(rest), "of": len(es), "due": due, "match": hit,
+                    "sum": round(sum(e.amount for e in rest), 2), "main": all(e.main_line_id for e in rest),
+                    "late": building.bank_reserve_date >= limit and not hit})
+    return out
+
+
+def transit_ids(s: Session, building: Optional[Building]) -> set[int]:
+    return {i for t in transit(s, building) for i in t["ids"]}
+
+
+def auto_arrive(s: Session, building: Building) -> int:
+    """Gebuchte Umsätze mit eindeutiger Referenz und gleichem Betrag den eingereichten Aufträgen zuordnen → angekommen."""
+    ids = transit_ids(s, building)
+    if not ids:
+        return 0
+    exports = {str(e.export_id) for e in s.query(ReserveEntry).filter(ReserveEntry.id.in_(ids))}
+    n = 0
+    for ln in open_lines(s, building):
+        if ln.account != "reserve" or ln.pending:
+            continue
+        for c in candidates(s, ln):
+            kind, _, val = c["value"].partition(":")
+            if c["score"] == 100 and abs(c["amount"] - abs(ln.amount)) < 0.005 and (
+                    (kind == "e" and int(val) in ids) or (kind == "x" and val in exports)):
+                n += link(s, ln, c["value"])
+                break
+    s.commit()
+    return n
+
+
+def warn_late(s: Session, building: Building) -> None:
+    """Einmal je Auftrag per Push melden, wenn das Geld nicht angekommen ist."""
+    late = [t for t in transit(s, building, match=True) if t["late"] and not t["ex"].late_notified]
+    if not late:
+        return
+    from . import notify
+
+    for t in late:
+        t["ex"].late_notified = True
+    s.commit()
+    notify.to_admins(s, "push_admin_errors", "Rücklagen: Geld nicht angekommen",
+                     "; ".join(f"{_de(abs(t['sum']))} € vom {t['due']:%d.%m.%Y}" for t in late)
+                     + ". Bitte im Online-Banking prüfen, nicht neu einreichen.",
+                     url=f"/admin/reserves?building={building.id}", tag=f"late-{building.id}")
+
+
 def balances(s: Session, building: Building) -> list[dict]:
-    """Virtuelles Rücklagenkonto je Position: zählt nur bestätigte Buchungen (Datei ausgeführt bzw. manuell gebucht);
-    Buchungen aus noch nicht bestätigten SEPA-Dateien stehen als „vorgemerkt“ daneben."""
+    """Virtuelles Rücklagenkonto je Position: zählt nur, was auf dem Konto ist (Datei ausgeführt bzw. manuell gebucht).
+    Noch nicht eingereichte Aufträge stehen als „vorgemerkt“ daneben, eingereichte ohne Buchung als „unterwegs“."""
     names = all_positions(s)
-    pending_ids = open_exports(s, building)
+    pending_ids, moving = open_exports(s, building), transit_ids(s, building)
     rows: dict[str, dict] = {}
     blank = lambda ref, name: {"ref": ref, "name": name, "in": 0.0, "out": 0.0, "total": 0.0,  # noqa: E731
-                               "planned_in": 0.0, "planned_out": 0.0}
+                               "planned_in": 0.0, "planned_out": 0.0, "transit": 0.0}
     for e in s.query(ReserveEntry).filter(ReserveEntry.building_id == building.id):
         r = rows.setdefault(e.ref, blank(e.ref, names.get(e.ref, e.name)))
         if e.export_id in pending_ids:
             r["planned_out" if e.amount < 0 else "planned_in"] += e.amount
+        elif e.id in moving:
+            r["transit"] += e.amount
         else:
             r["out" if e.amount < 0 else "in"] += e.amount
             r["total"] += e.amount
     for ref, p in positions(s, building).items():
         rows.setdefault(ref, blank(ref, p.name))
     for r in rows.values():
-        for k in ("in", "out", "total", "planned_in", "planned_out"):
+        for k in ("in", "out", "total", "planned_in", "planned_out", "transit"):
             r[k] = round(r[k], 2)
-    if (a := rows.get(ARCHIVE)) and not (a["total"] or a["planned_in"] or a["planned_out"]):
+    if (a := rows.get(ARCHIVE)) and not (a["total"] or a["planned_in"] or a["planned_out"] or a["transit"]):
         rows.pop(ARCHIVE)  # Archiv nur zeigen, wenn dort (versehentlich) noch Geld liegt
     pos = positions(s, building)
     for ref in [r for r in rows if r.startswith("kr:") and r not in pos]:
         x = rows[ref]
-        if not (x["total"] or x["planned_in"] or x["planned_out"]):
+        if not (x["total"] or x["planned_in"] or x["planned_out"] or x["transit"]):
             rows.pop(ref)  # getilgter Selbstkredit
     return sorted(rows.values(), key=lambda r: r["name"].lower())
 
@@ -434,7 +519,7 @@ def pot_groups(bal: list[dict], plan_rows: list[dict]) -> list[dict]:
     """Töpfe für die Übersicht nach Bereich („Immobilie · Grundsteuer“ → Immobilie) mit Zwischensummen."""
     by_ref = {f"rp:{r['plan'].id}": r for r in plan_rows}
     rows = [dict(r, plan=by_ref.pop(r["ref"], None)) for r in bal]
-    rows += [{"ref": ref, "name": r["plan"].name, "total": r["stand"], "planned_in": 0, "planned_out": 0, "plan": r}
+    rows += [{"ref": ref, "name": r["plan"].name, "total": r["stand"], "planned_in": 0, "planned_out": 0, "transit": 0, "plan": r}
              for ref, r in by_ref.items()]
     groups: dict[str, list] = {}
     for r in rows:
@@ -548,6 +633,7 @@ def reserves_page(request: Request, building: int = 0, dl: int = 0, plan: int = 
         problems.append("Girokonto und Rücklagenkonto sind identisch.")
     parties = {p.id: p for p in s.query(Party)}
     open_ids = open_exports(s, bld)
+    moving = transit(s, bld, match=True)
     loan_tick(s, bld)
     bal = balances(s, bld)
     pots_total = round(sum(r["total"] for r in bal), 2)
@@ -565,7 +651,8 @@ def reserves_page(request: Request, building: int = 0, dl: int = 0, plan: int = 
         dl_export = None
     return _page(request, "reserves.html", loans=loans, loan_info=loan_info, loan_max=LOAN_MAX_MONTHS, loan_warn=LOAN_WARN_MONTHS, refunds=refunds, is_super=scope.is_super(), cycle=cycle, dl_export=dl_export, refunds_total=round(sum(r["amount"] for r in refunds
                  if not r["probable"]), 2), next_month=_add_months(date.today().replace(day=1), 1).strftime("%Y-%m"),
-                 open_ids=open_ids, pick=PICK, surescore=SURE, detected=detect_standing_orders(s, bld),
+                 open_ids=open_ids, moving=moving, moving_by={t["ex"].id: t for t in moving},
+                 moving_ids={i for t in moving for i in t["ids"]}, pick=PICK, surescore=SURE, detected=detect_standing_orders(s, bld),
                  plan_rows=stats, pot_groups=pot_groups(bal, stats), pots_total=pots_total, free=free, lines=lines, cands=cands, sure=sure, missing=missing,
                  matched_lines=matched_lines, entry_refs=entry_refs, edit_plan=edit_plan, bld=bld, buildings=scope.filter_query(s.query(Building), Building.id)
                  .order_by(Building.sort, Building.id).all(), items=items, total=round(sum(i.amount for i in items), 2),
@@ -690,16 +777,26 @@ async def export_confirm(request: Request, eid: int, s: Session = Depends(get_se
     form = await request.form()
     if form.get("undo"):
         ex.status, ex.confirmed_at, ex.confirmed_by = "open", None, ""
+        ex.arrived = ex.late_notified = False
         s.commit()
-        return _redirect(f"/admin/reserves?building={ex.building_id}", "Bestätigung zurückgenommen")
+        return _redirect(f"/admin/reserves?building={ex.building_id}", "Bestätigung zurückgenommen – der Auftrag ist wieder offen. "
+                         "Verwerfen oder neu einreichen, wenn er bei der Bank wirklich nicht ausgeführt wurde.")
+    if form.get("arrived") and ex.status == "done":
+        ex.arrived = True
+        s.commit()
+        return _redirect(f"/admin/reserves?building={ex.building_id}", f"{_de(ex.total)} € als angekommen bestätigt.")
     when = _date(form.get("executed_on"), ex.exec_date or date.today())
     me = current(request)
     ex.status, ex.confirmed_at, ex.confirmed_by = "done", datetime.now(), me.display if me else ""
     s.query(ReserveEntry).filter(ReserveEntry.export_id == ex.id).update({ReserveEntry.booking_date: when})
     s.commit()
     what = "Zuführung" if ex.kind == "in" else "Auszahlung"
+    waits = bool(transit_ids(s, s.get(Building, ex.building_id)) & {e.id for e in s.query(ReserveEntry.id).filter(
+        ReserveEntry.export_id == ex.id)})
     return _redirect(f"/admin/reserves?building={ex.building_id}",
-                     f"{what} über {_de(ex.total)} € als ausgeführt bestätigt – Rücklagenkonto aktualisiert.")
+                     f"{what} über {_de(ex.total)} € als ausgeführt bestätigt – " + (
+                         "zählt in den Töpfen, sobald die Buchung im Kontoauszug steht." if waits
+                         else "Rücklagenkonto aktualisiert."))
 
 
 @router.post("/admin/reserves/export/{eid}/delete")
@@ -840,7 +937,10 @@ def plan_delete(pid: int, s: Session = Depends(get_session)):
         s.commit()
         return _redirect(back, f"„{p.name}“ hat noch {_de(total)} € – Topf deaktiviert. Zum Löschen erst den Stand per "
                                "Umbuchung auf 0 bringen, dann erneut löschen.")
-    if any(e.export_id in open_exports(s, s.get(Building, p.building_id)) for e in entries):
+    b_ = s.get(Building, p.building_id)
+    if any(e.id in transit_ids(s, b_) for e in entries):
+        return _redirect(back, f"Für „{p.name}“ ist noch Geld unterwegs – erst löschen, wenn es angekommen ist.")
+    if any(e.export_id in open_exports(s, b_) for e in entries):
         return _redirect(back, f"„{p.name}“ hat noch eine offene SEPA-Datei – erst ausführen oder verwerfen.")
     for e in entries:  # Verlauf ins Archiv (Summe 0), Verknüpfungen zum Kontoauszug bleiben erhalten
         e.ref, e.name = ARCHIVE, f"{p.name} (gelöscht)"[:200]
@@ -1201,6 +1301,9 @@ def ingest_bank(s: Session, bld: Building, txns: list, bals: list, since: Option
         msg += f", {foreign} von anderen Konten übersprungen (IBAN passt weder zu Haupt- noch Rücklagenkonto)"
     if bals:
         msg += " · Kontostände aktualisiert"
+    if arrived := auto_arrive(s, bld):
+        msg += f" · {arrived} Buchungen aus eingereichten Aufträgen angekommen"
+    warn_late(s, bld)
     sure = sum(1 for l in open_lines(s, bld) if (c := candidates(s, l, 1)) and c[0]["score"] >= SURE)
     if sure:
         msg += f" · {sure} eindeutige Treffer – bitte prüfen und bestätigen"
@@ -1832,7 +1935,7 @@ def monthly_run(s: Session, bld: Building, today: Optional[date] = None, force: 
     if via_fints:
         paragraphs = [f"der SEPA-Sammelauftrag Rücklagen (Hauptkonto → Rücklagenkonto) für {target:%m/%Y} wird jetzt "
                       "automatisch per FinTS als Terminüberweisung eingereicht – bitte die pushTAN in der S-pushTAN-App "
-                      "freigeben (innerhalb von 4 Minuten). Danach ist der Auftrag in der App als ausgeführt bestätigt.",
+                      "freigeben (innerhalb von 4 Minuten). Danach zählt er in den Töpfen, sobald das Geld gebucht ist.",
                       "Die Datei bitte NICHT zusätzlich im Online-Banking hochladen. Freigabe verpasst? Unter Finanzen → "
                       "Bankzugang erneut einreichen.",
                       "Aufstellung: " + "; ".join(f"{n} {_de(a)} €" for n, a in lines)]
@@ -1935,6 +2038,7 @@ def cycle_status(s: Session, bld: Building, today: Optional[date] = None) -> dic
     send_on = date(_add_months(month, -1).year, _add_months(month, -1).month, day)
     ex = export_for(month)
     lines_open = len(open_lines(s, bld))
+    way = next((t for t in transit(s, bld, match=True) if ex is not None and t["ex"].id == ex.id), None)
     refunds = [r for r in open_refunds(s, bld) if not r["probable"] and r["amount"] >= 0.01] if scope.is_super() else []
     steps = []
     if ex:
@@ -1945,13 +2049,16 @@ def cycle_status(s: Session, bld: Building, today: Optional[date] = None) -> dic
     else:
         steps.append(("Sammelauftrag erzeugt", "todo", "unten erzeugen oder Versand per E-Mail einschalten"))
     if ex and ex.status == "done":
-        steps.append(("Hochgeladen & ausgeführt", "done", f"bestätigt {ex.confirmed_at:%d.%m.%Y}" if ex.confirmed_at else "bestätigt"))
+        steps.append(("Hochgeladen & ausgeführt", "done", f"{'eingereicht' if way else 'bestätigt'} {ex.confirmed_at:%d.%m.%Y}" if ex.confirmed_at else "bestätigt"))
     elif ex:
         steps.append(("Hochgeladen & ausgeführt", "todo", f"im Online-Banking hochladen · Ausführung {ex.exec_date:%d.%m.%Y}"))
     else:
         steps.append(("Hochgeladen & ausgeführt", "todo", "nach dem Erzeugen"))
     statement_ok = ex is not None and bld.bank_reserve_date is not None and bld.bank_reserve_date >= ex.exec_date
-    if statement_ok and not lines_open:
+    if way:
+        steps.append(("Kontoabgleich", "todo", f"{_de(abs(way['sum']))} € nicht angekommen – im Online-Banking prüfen"
+                      if way["late"] else f"{_de(abs(way['sum']))} € unterwegs, Ausführung {way['due']:%d.%m.%Y}"))
+    elif statement_ok and not lines_open:
         steps.append(("Kontoabgleich", "done", f"Kontoauszug bis {bld.bank_reserve_date:%d.%m.%Y} zugeordnet"))
     elif statement_ok:
         steps.append(("Kontoabgleich", "todo", f"{lines_open} Umsätze zuordnen"))

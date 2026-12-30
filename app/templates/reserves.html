@@ -59,9 +59,19 @@ z. B. „Trinkwasser“ oder „IPTV“ das Häkchen <b>„Rücklage bilden“</
 <div class="f-total f-acctsum">
   <div><span class="muted">Rücklagenkonto{% if bld.bank_reserve_date %} am {{ bld.bank_reserve_date.strftime('%d.%m.') }}{% endif %}</span><strong>{{ bld.bank_reserve_balance|eur if bld.bank_reserve_balance is not none else '–' }}</strong></div>
   <div><span class="muted">in Töpfen verplant</span><strong>{{ pots_total|eur }}</strong></div>
+  {% if moving %}<div><span class="muted">unterwegs</span><strong>{{ moving|sum(attribute='sum')|eur }}</strong></div>{% endif %}
   <div><span class="muted">nicht zugeordnet</span><strong class="{{ 'neg' if free is not none and free < 0 }}">{{ free|eur if free is not none else '–' }}</strong></div>
 </div>
 
+{% for m in moving if m.late %}
+<div class="warn"><b>{{ m.sum|abs|eur }} {{ 'nicht auf dem Rücklagenkonto angekommen' if m.ex.kind == 'in' else 'nicht vom Rücklagenkonto abgebucht' }}.</b>
+  Auftrag vom {{ m.due.strftime('%d.%m.%Y') }}{% if m.n < m.of %}, {{ m.n }} von {{ m.of }} Überweisungen fehlen{% endif %}. In der App gilt er als ausgeführt ({{ m.ex.confirmed_at.strftime('%d.%m.%Y') if m.ex.confirmed_at else 'bestätigt' }}{% if m.ex.confirmed_by %} · {{ m.ex.confirmed_by }}{% endif %}), im Kontoauszug fehlt er.
+  Bitte im Online-Banking nachsehen und erst danach neu einreichen, sonst wird doppelt überwiesen.
+  <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:8px">
+  <form method="post" action="/admin/reserves/export/{{ m.ex.id }}/confirm" onsubmit="return confirm('Ist das Geld wirklich auf dem Konto? Es zählt dann in den Töpfen.')"><input type="hidden" name="arrived" value="1"><button class="sec">Ist angekommen</button></form>
+  <form method="post" action="/admin/reserves/export/{{ m.ex.id }}/confirm" onsubmit="return confirm('Im Online-Banking geprüft, dass der Auftrag NICHT ausgeführt wurde? Er wird wieder geöffnet und kann neu eingereicht oder verworfen werden.')"><input type="hidden" name="undo" value="1"><button class="sec">Wurde nicht ausgeführt</button></form>
+  </div></div>
+{% endfor %}
 {% set n_ref = refunds|rejectattr('probable')|list|length %}
 <nav class="f-seg f-panelnav" data-panels>
   <a href="#toepfe" class="on">Töpfe</a><a href="#zufuehren">Zuführen{% if items %}<em>{{ items|length }}</em>{% endif %}</a><a href="#gutschriften">Gutschriften{% if n_ref %}<em>{{ n_ref }}</em>{% endif %}</a><a href="#abgleich">Abgleich{% if lines %}<em>{{ lines|length }}</em>{% endif %}</a><a href="#buchungen">Buchungen</a>{% if is_super %}<a href="#selbstkredit">Selbstkredit</a>{% endif %}<a href="#konten">Konten &amp; Monatslauf</a>
@@ -90,7 +100,7 @@ z. B. „Trinkwasser“ oder „IPTV“ das Häkchen <b>„Rücklage bilden“</
       <td>{% if p %}<a class="f-potname" href="?building={{ bld.id }}&amp;plan={{ p.id }}#feste">{{ x.name }}</a>{% else %}{{ x.name }}{% endif %}{% if p and p.funding == 'manuell' %} <span class="badge">geschützt</span>{% elif p and p.funding == 'dauerauftrag' %} <span class="badge">Dauerauftrag</span>{% endif %}{% if p and not p.active %} <span class="badge">inaktiv</span>{% endif %}
         {% if x.plan and x.plan.soll %}<span class="f-short muted">{{ x.plan.soll|eur }} im Monat</span>{% endif %}
         {% if x.plan and x.plan.hint %}<br><span class="hint" style="color:var(--warn)">{{ x.plan.hint }}</span>{% endif %}</td>
-      <td class="r"><b class="{{ 'neg' if x.total < -0.004 }}">{{ x.total|eur }}</b>{% if x.planned_in or x.planned_out %}<br><span class="muted">vorgemerkt {% if x.planned_in %}+{{ x.planned_in|eur }}{% endif %} {% if x.planned_out %}{{ x.planned_out|eur }}{% endif %}</span>{% endif %}</td>
+      <td class="r"><b class="{{ 'neg' if x.total < -0.004 }}">{{ x.total|eur }}</b>{% if x.planned_in or x.planned_out %}<br><span class="muted">vorgemerkt {% if x.planned_in %}+{{ x.planned_in|eur }}{% endif %} {% if x.planned_out %}{{ x.planned_out|eur }}{% endif %}</span>{% endif %}{% if x.transit %}<br><span class="muted">unterwegs {{ '+' if x.transit > 0 }}{{ x.transit|eur }}</span>{% endif %}</td>
       <td class="r">{% if x.plan and x.plan.soll %}{{ x.plan.soll|eur }}{% elif not p and x.ref[:3] != 'kr:' %}<span class="muted">laut Abrechnung</span>{% endif %}</td>
       <td>{{ p.due_note if p else '' }}</td>
       <td class="r">{{ x.plan.out12|eur if x.plan and x.plan.out12 else '' }}</td>
@@ -174,7 +184,9 @@ z. B. „Trinkwasser“ oder „IPTV“ das Häkchen <b>„Rücklage bilden“</
       {% else %}<a href="/admin/reserves/export/{{ ex.id }}.xml">⬇ {{ ex.filename }}</a>{% endif %}</td>
     <td style="min-width:220px">
     {% if ex.status == 'done' %}
-      <span class="badge" style="background:#dcfce7;color:#166534">✓ ausgeführt</span>
+      {% set m = moving_by.get(ex.id) %}
+      {% if m %}<span class="badge" style="background:{{ '#fee2e2;color:#991b1b' if m.late else '#fef3c7;color:#92400e' }}">{{ 'nicht angekommen' if m.late else 'Umsatz bitte zuordnen' if m.match else 'unterwegs' }}</span>
+      {% else %}<span class="badge" style="background:#dcfce7;color:#166534">✓ ausgeführt</span>{% endif %}
       <span class="muted" style="font-size:12px">{{ ex.confirmed_at.strftime('%d.%m.%Y') if ex.confirmed_at }}{% if ex.confirmed_by %} · {{ ex.confirmed_by }}{% endif %}</span>
       <form method="post" action="/admin/reserves/export/{{ ex.id }}/confirm" style="display:inline" onsubmit="return confirm('Bestätigung zurücknehmen?')"><input type="hidden" name="undo" value="1"><button class="sec">zurücknehmen</button></form>
     {% else %}
@@ -415,7 +427,7 @@ z. B. „Trinkwasser“ oder „IPTV“ das Häkchen <b>„Rücklage bilden“</
   {% for e in entries %}
   <tr><td>{{ e.booking_date.strftime('%d.%m.%Y') if e.booking_date else '' }}</td><td>{{ kinds.get(e.kind, e.kind) }}</td>
     <td>{{ names.get(e.ref, e.name) }}</td><td>{{ parties[e.party_id].name if e.party_id in parties else '' }}</td>
-    <td class="r">{{ e.amount|eur }}{% if e.export_id in open_ids %} <span class="muted">(vorgemerkt)</span>{% endif %}
+    <td class="r">{{ e.amount|eur }}{% if e.export_id in open_ids %} <span class="muted">(vorgemerkt)</span>{% elif e.id in moving_ids %} <span class="muted">(unterwegs)</span>{% endif %}
       {% if e.main_line_id %}<span class="badge" title="im Kontoauszug des Hauptkontos gefunden">H ✓</span>{% endif %}
       {% if e.bank_line_id %}<span class="badge" title="im Kontoauszug des Rücklagenkontos gefunden">R ✓</span>{% endif %}</td><td><span class="muted" style="font-size:12px">{{ e.note }}</span></td>
     <td style="white-space:nowrap"><form method="post" action="/admin/reserves/entry/{{ e.id }}/move" style="display:inline-flex;gap:4px">
