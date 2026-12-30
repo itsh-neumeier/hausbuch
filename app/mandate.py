@@ -131,14 +131,12 @@ def card_options(s: Session, iban: str = "") -> list[tuple[str, str]]:
             for g in groups.values()]
 
 
-def card_filter(s: Session, value: str):
-    """Filter „ec“ (alle Kartenzahlungen) oder Karten-ID (samt gleich benannter Karten) → Prüfung je Umsatz."""
-    if value == "ec":
-        return is_card
-    m = s.get(Mandate, int(value)) if (value or "").isdigit() else None
-    if m is None or not m.card:
-        return None
-    return lambda _t, x: x is not None and bool(x.card) and (x.id == m.id or bool(m.name) and x.name.casefold() == m.name.casefold())
+def card_ids(s: Session, values) -> set[int]:
+    """Gewählte Karten samt gleich benannter Karten derselben Person."""
+    chosen = {int(v) for v in values if str(v).isdigit()}
+    cards = s.query(Mandate).filter(Mandate.creditor == CARD).all() if chosen else []
+    names = {m.name.casefold() for m in cards if m.id in chosen and m.name}
+    return {m.id for m in cards if m.id in chosen or m.name.casefold() in names}
 
 
 def by_name(rows: list[dict]) -> list[dict]:

@@ -8,8 +8,8 @@
 {% set single = acct is not none %}
 
 <nav class="f-pills" aria-label="Konto">
-  <a href="/admin/finanzen/umsaetze?{{ {'q': q, 'tage': tage, 'art': art, 'karte': karte}|urlencode }}" class="{{ 'on' if not acct }}">Alle Konten</a>
-  {% for a in accs %}<a href="/admin/finanzen/konto/{{ a.iban }}?{{ {'q': q, 'tage': tage, 'art': art, 'karte': karte}|urlencode }}" class="{{ 'on' if acct and a.iban == acct.iban }}">{{ a.name }}</a>{% endfor %}
+  <a href="/admin/finanzen/umsaetze?{{ keep }}" class="{{ 'on' if not acct }}">Alle Konten</a>
+  {% for a in accs %}<a href="/admin/finanzen/konto/{{ a.iban }}?{{ keep }}" class="{{ 'on' if acct and a.iban == acct.iban }}">{{ a.name }}</a>{% endfor %}
 </nav>
 
 {% if acct and acct.balance is defined %}
@@ -27,15 +27,24 @@
     {% for v, l in [('30', 'Letzte 30 Tage'), ('90', 'Letzte 90 Tage'), ('365', 'Letztes Jahr'), ('0', 'Gesamter Zeitraum')] %}<option value="{{ v }}" {% if tage == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
     {% if months %}<optgroup label="Monat">{% for v, l in months %}<option value="{{ v }}" {% if tage == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</optgroup>{% endif %}
   </select>
-  {% if cards or karte %}<select name="karte" aria-label="Karte" onchange="this.form.submit()">
-    <option value="">Alle Zahlungsarten</option><option value="ec" {% if karte == 'ec' %}selected{% endif %}>Nur Kartenzahlungen</option>
-    {% for v, l in cards %}<option value="{{ v }}" {% if karte == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
-  </select>{% endif %}
-  {% if art %}<input type="hidden" name="art" value="{{ art }}">{% endif %}{% if kat %}<input type="hidden" name="kat" value="{{ kat.id }}">{% endif %}
+  <details class="f-multi"><summary>Zahlungsart{% if f.karte %}<em>{{ f.karte|length }}</em>{% endif %}</summary><div>
+    <p class="f-quick"><a href="{{ link(karte='ec') }}">Nur Karten</a><a href="{{ link(karte='ohne-ec') }}">Alles außer Karten</a>{% if not acct %}<a href="{{ link(karte=no_moves) }}">Ohne Umbuchungen</a>{% endif %}</p>
+    <label class="check"><input type="checkbox" name="karte" value="ec" data-all {% if 'ec' in f.karte %}checked{% endif %}> Kartenzahlungen</label>
+    {% for v, l in cards %}<label class="check sub"><input type="checkbox" name="karte" value="{{ v }}" data-one {% if v in f.karte or 'ec' in f.karte %}checked{% endif %}> {{ l }}</label>{% endfor %}
+    {% for v, l in pay_types.items() %}<label class="check"><input type="checkbox" name="karte" value="{{ v }}" {% if v in f.karte %}checked{% endif %}> {{ l }}</label>{% endfor %}
+    <button>Anwenden</button></div></details>
+  <details class="f-multi"><summary>Kategorie{% if f.kat %}<em>{{ f.kat|length }}</em>{% endif %}</summary><div>
+    <div class="f-scroll">{% for c in cats %}<label class="check"><input type="checkbox" name="kat" value="{{ c.id }}" {% if c.id in f.kat %}checked{% endif %}> <span class="f-chip-dot" style="background:{{ c.color }}"></span>{{ c.name }}</label>{% endfor %}</div>
+    <button>Anwenden</button></div></details>
+  <details class="f-multi"><summary>Mehr{% set nx = f.nur|length + (1 if f.von or f.bis else 0) %}{% if nx %}<em>{{ nx }}</em>{% endif %}</summary><div>
+    <div class="f-range"><label>Betrag ab<input type="text" name="von" inputmode="decimal" value="{{ fp_.von }}" placeholder="€"></label><label>bis<input type="text" name="bis" inputmode="decimal" value="{{ fp_.bis }}" placeholder="€"></label></div>
+    {% for v, l in marks.items() %}<label class="check"><input type="checkbox" name="nur" value="{{ v }}" {% if v in f.nur %}checked{% endif %}> {{ l }}</label>{% endfor %}
+    <button>Anwenden</button></div></details>
+  {% if art %}<input type="hidden" name="art" value="{{ art }}">{% endif %}
   <button class="sec">Suchen</button>
   <span class="f-seg">{% for v, l in [('', 'Alle'), ('ein', 'Eingänge'), ('aus', 'Ausgaben'), ('offen', 'Ohne Kategorie')] %}<a href="{{ link(art=v) }}" class="{{ 'on' if art == v }}">{{ l }}</a>{% endfor %}</span>
 </form>
-{% if kat %}<p class="f-chipline"><a class="f-chip" href="{{ link(kat='') }}" title="Filter entfernen"><i style="background:{{ kat.color }}"></i>{{ kat.name }} ✕</a></p>{% endif %}
+{% if chips %}<p class="f-chipline">{% for c in chips %}<a class="f-chip" href="{{ c.href }}" title="Filter entfernen">{% if c.color %}<i style="background:{{ c.color }}"></i>{% endif %}{{ c.text }} ✕</a>{% endfor %}<a href="{{ base }}?tage={{ tage }}">Alle Filter entfernen</a></p>{% endif %}
 
 <div class="card f-txlist">
   <div class="f-sumline"><span>{{ sums.n }} Umsätze</span><span>Eingänge <b class="pos">{{ sums.ein|eur }}</b></span><span>Ausgaben <b>{{ sums.aus|eur }}</b></span><span>Differenz <b class="{{ 'neg' if sums.saldo < 0 }}">{{ sums.saldo|eur }}</b></span>{% if sums.off_aus or sums.off_ein %}<span>davon gegengerechnet <b>{% if sums.off_aus %}{{ sums.off_aus|eur }} Ausgaben{% endif %}{{ ', ' if sums.off_aus and sums.off_ein }}{% if sums.off_ein %}{{ sums.off_ein|eur }} Eingänge{% endif %}</b></span>{% endif %}
@@ -46,4 +55,15 @@
   abrufen“ mit einem Startdatum wählen, um die bisherigen Umsätze zu laden.</p>
   {% else %}<p class="muted">Keine Umsätze für diese Auswahl. <a href="{{ base }}">Filter zurücksetzen</a></p>{% endif %}
 </div>
+<script>
+(() => {
+  const menus = [...document.querySelectorAll('.f-multi')];
+  menus.forEach(m => m.addEventListener('toggle', () => { if (m.open) menus.forEach(o => { if (o !== m) o.open = false; }); }));
+  document.addEventListener('click', e => { if (!e.target.closest('.f-multi')) menus.forEach(m => { m.open = false; }); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') menus.forEach(m => { if (m.open) { m.open = false; m.querySelector('summary').focus(); } }); });
+  const all = document.querySelector('[data-all]'), ones = [...document.querySelectorAll('[data-one]')];
+  all.addEventListener('change', () => ones.forEach(o => { o.checked = all.checked; }));
+  ones.forEach(o => o.addEventListener('change', () => { if (!o.checked) all.checked = false; }));
+})();
+</script>
 {% endblock %}

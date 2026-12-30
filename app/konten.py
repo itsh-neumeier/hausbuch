@@ -11,10 +11,10 @@ import re
 import time
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
-from typing import Optional
+from typing import Iterable, Optional
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, Response
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -243,9 +243,38 @@ def _collapse(rows: list) -> tuple[list, dict]:
     return keep, hidden
 
 
+# Zahlungsarten im Filter: jeder Umsatz gehört zu genau einer, „alles außer Karten“ sind also alle übrigen
+PAY_TYPES = {"lastschrift": "Lastschriften", "dienst": "PayPal, Klarna & Co.", "ueberweisung": "Überweisungen & Daueraufträge",
+             "eingang": "Gutschriften & Gehalt", "umbuchung": "Umbuchungen zwischen eigenen Konten", "sonst": "Gebühren & Sonstiges"}
+NO_CARD = "ohne-ec"  # Kurzform für alle Arten außer Karten
+MARKS = {"notiz": "mit Bemerkung", "vorgemerkt": "vorgemerkt", "gegen": "gegengerechnet"}
+
+
+def pay_type(t, m, internal: bool) -> str:
+    """Zahlungsart eines Umsatzes: „ec“ oder ein Schlüssel aus PAY_TYPES."""
+    from . import mandate
+
+    info = (t.info or "").upper().replace("Ü", "UE")
+    if internal:
+        return "umbuchung"
+    if mandate.is_card(t, m):
+        return "ec"
+    if payee.service(t):
+        return "dienst"
+    if m is not None or t.mandate or "LASTSCHR" in info:
+        return "lastschrift"
+    if t.amount > 0:
+        return "eingang"
+    return "ueberweisung" if t.iban or re.search(r"UEBERW|DAUERAUF", info) else "sonst"
+
+
 def txn_rows(s: Session, iban: str = "", start: Optional[date] = None, end: Optional[date] = None, q: str = "",
-             art: str = "", kat: int = 0, matcher=None, only: Optional[set] = None, karte: str = "") -> list[dict]:
-    """Umsätze (ein Konto oder alle) mit Gegenseite, Kategorie und Lernvorschlag, neueste zuerst. ``only``: nur diese IDs."""
+             art: str = "", kat: Iterable[int] = (), matcher=None, only: Optional[set] = None, karte: Iterable[str] = (),
+             nur: Iterable[str] = (), von: float = 0.0, bis: float = 0.0) -> list[dict]:
+    """Umsätze (ein Konto oder alle) mit Gegenseite, Kategorie und Lernvorschlag, neueste zuerst. ``only``: nur diese IDs.
+
+    Innerhalb einer Filtergruppe genügt ein Treffer (mehrere Karten, mehrere Kategorien), die Gruppen gelten zusammen;
+    die Merkmale ``nur`` müssen alle zutreffen. ``von``/``bis``: Betrag ohne Vorzeichen."""
     from . import finance, learn, mandate, notes, offsets
     from .db import FinTxn
 
@@ -263,7 +292,9 @@ def txn_rows(s: Session, iban: str = "", start: Optional[date] = None, end: Opti
     elif not iban:
         rows, hidden = _collapse(rows)
     remarks, mandates = notes.Notes(s), {(m.creditor, m.ref): m for m in s.query(Mandate)}
-    on_card = mandate.card_filter(s, karte)
+    kat, nur, karte = set(kat), set(nur), set(karte)
+    types = karte | (set(PAY_TYPES) if NO_CARD in karte else set())
+    card_ids = mandate.card_ids(s, karte)
     nm, own = names(s), own_ibans(s)
     # Kategorien gibt es für das Konto der Finanzplanung
     fin = finance.finance_iban(s)
@@ -290,10 +321,12 @@ def txn_rows(s: Session, iban: str = "", start: Optional[date] = None, end: Opti
 
     for t in rows:
         m = mandates.get(mandate.key(t))
-        if on_card is not None and not on_card(t, m):
-            continue
         other = sepa.normalize_iban(t.iban)
         internal = other in own
+        if karte and pay_type(t, m, internal) not in types and not (m is not None and m.id in card_ids):
+            continue
+        if (von and abs(t.amount) < von - 0.004) or (bis and abs(t.amount) > bis + 0.004) or ("vorgemerkt" in nur and not t.pending):
+            continue
         f = fin_txn(t)
         # Umbuchung aufs Hauptkonto: der Zugang dort deckt Ausgaben, auch wenn nur der Abgang in der Liste steht
         g = fin_txn(hidden.get(t.id)) if f is None else f
@@ -308,13 +341,15 @@ def txn_rows(s: Session, iban: str = "", start: Optional[date] = None, end: Opti
         done = bool(off) and not offsets.net(g, adj)  # ganz gegengerechnet → braucht keine Kategorie
         if art == "offen" and (f is None or cat is not None or internal or done):
             continue
-        if kat and (cat is None or cat.id != kat):
+        if kat and (cat is None or cat.id not in kat):
             continue
         r = {"t": t, "iban": t.account_iban, "account": nm.get(t.account_iban, "Konto"), "other_iban": other,
              "internal": internal, "title": (nm.get(other) if internal else "") or payee.label(t) or t.info or "Umsatz",
              "shop": payee.merchant(t),
              "cat": cat, "show_cat": cat is not None and not (internal and finance.is_transfer_cat(cat)), "fin": f, "gegen": g, "sugg": None, "off": off if g is None or g.amount * t.amount > 0 else -off, "done": done, "links": [],
              "note": remarks.get(t) or (remarks.get(hidden[t.id]) if t.id in hidden else None)}
+        if ("notiz" in nur and not r["note"]) or ("gegen" in nur and not off):
+            continue
         r["mandate"], r["card"] = m, mandate.is_card(t, m)
         if m is not None and m.name and not m.card:  # Karte steht in der zweiten Zeile
             r["title"] += f" · {m.name}"
@@ -365,7 +400,41 @@ def month_options(s: Session, iban: str = "") -> list[tuple[str, str]]:
     return [(k, f"{MONTHS[int(k[5:])]} {k[:4]}") for k in keys]
 
 
-def _txn_page(request: Request, s: Session, iban: str, q: str, tage: str, art: str, kat: int, n: int, karte: str = ""):
+class Filters:
+    """Filter der Umsatzliste aus der Adresse; Unbekanntes fällt weg. Dient Liste, Konto und CSV."""
+
+    def __init__(self, q: str = "", tage: str = "90", art: str = "", kat: list[str] = Query([]), karte: list[str] = Query([]),
+                 nur: list[str] = Query([]), von: str = "", bis: str = ""):
+        from .finance import parse_euro
+
+        self.q, self.tage, self.art = q, tage, art
+        self.kat = list(dict.fromkeys(int(k) for k in kat if k.isdecimal() and int(k)))
+        self.karte = list(dict.fromkeys(k for k in karte if k.isdecimal() or k in ("ec", NO_CARD) or k in PAY_TYPES))
+        self.nur = [k for k in MARKS if k in nur]
+        self.von, self.bis = parse_euro(von), parse_euro(bis)
+        if self.bis and self.von > self.bis:
+            self.von, self.bis = self.bis, self.von
+
+    def limit_cards(self, cards: list) -> None:
+        """Karten anderer Konten verwerfen; „alle Karten“ schließt einzelne ein, die Kurzform wird ausgeschrieben."""
+        ids = {v for v, _ in cards}
+        self.karte = [k for k in self.karte if not k.isdecimal() or (k in ids and "ec" not in self.karte)]
+        if NO_CARD in self.karte:
+            self.karte = [k for k in self.karte if k != NO_CARD and k not in PAY_TYPES] + list(PAY_TYPES)
+
+    def rows(self, s: Session, iban: str, matcher=None) -> list[dict]:
+        start, end = span(self.tage)
+        return txn_rows(s, iban, start, end, self.q, self.art, self.kat, matcher, karte=self.karte, nur=self.nur, von=self.von, bis=self.bis)
+
+    def params(self) -> dict:
+        euro = lambda v: f"{v:.2f}".replace(".", ",").removesuffix(",00") if v else ""  # noqa: E731
+        # Alles außer Karten bleibt in der Adresse kurz
+        karte = [NO_CARD] if set(self.karte) == set(PAY_TYPES) else self.karte
+        return {"q": self.q, "tage": self.tage, "art": self.art, "kat": self.kat, "karte": karte, "nur": self.nur,
+                "von": euro(self.von), "bis": euro(self.bis)}
+
+
+def _txn_page(request: Request, s: Session, iban: str, f: Filters, n: int):
     from . import finance, mandate
     from .banking import refresh_info
 
@@ -376,21 +445,34 @@ def _txn_page(request: Request, s: Session, iban: str, q: str, tage: str, art: s
         raise HTTPException(404)
     finance.seed(s)
     matcher = finance.Matcher(s)
-    start, end = span(tage)
-    rng = f"{start:%d.%m.%Y} bis {end:%d.%m.%Y}" if "_" in tage and start and end else ""
+    start, end = span(f.tage)
+    rng = f"{start:%d.%m.%Y} bis {end:%d.%m.%Y}" if "_" in f.tage and start and end else ""
     cards = mandate.card_options(s, iban)
-    if karte != "ec" and karte not in {v for v, _ in cards}:
-        karte = ""  # Karte gehört zu einem anderen Konto
-    rows = txn_rows(s, iban, start, end, q, art, kat, matcher, karte=karte)
+    f.limit_cards(cards)
+    f.kat = [k for k in f.kat if k in matcher.by_id]
+    rows = f.rows(s, iban, matcher)
     n = max(PAGE, min(n, 5000))
-    params = {k: v for k, v in (("q", q), ("tage", tage), ("art", art), ("kat", kat or ""), ("karte", karte)) if v}
+    params = {k: v for k, v in f.params().items() if v}
+    enc = lambda p: urlencode({k: v for k, v in p.items() if v}, doseq=True)  # noqa: E731
     base = f"/admin/finanzen/konto/{iban}" if iban else "/admin/finanzen/umsaetze"
-    link = lambda **kw: base + (("?" + urlencode(p)) if (p := {k: v for k, v in {**params, **kw}.items() if v}) else "")  # noqa: E731
+    link = lambda **kw: base + (("?" + p) if (p := enc({**params, **kw})) else "")  # noqa: E731
+    without = lambda k, v: link(**{k: [x for x in getattr(f, k) if x != v]})  # noqa: E731
+    # Aktive Filter als Marken zum Wegklicken
+    label = {"ec": "Alle Karten", **PAY_TYPES, **dict(cards)}
+    chips = [{"text": "Alles außer Karten", "href": link(karte="")}] if params.get("karte") == [NO_CARD] else \
+        [{"text": label[k], "href": without("karte", k)} for k in f.karte]
+    chips += [{"text": matcher.by_id[k].name, "color": matcher.by_id[k].color, "href": without("kat", k)} for k in f.kat]
+    if f.von or f.bis:
+        p = f.params()
+        chips.append({"text": " ".join(x for x in (f"ab {p['von']} €" if f.von else "", f"bis {p['bis']} €" if f.bis else "") if x),
+                      "href": link(von="", bis="")})
+    chips += [{"text": MARKS[k], "href": without("nur", k)} for k in f.nur]
     total = s.query(AccountTxn.id).filter(*([AccountTxn.account_iban == iban] if iban else [])).first() is not None
     return _page(request, "umsaetze.html", acct=acct, accs=accs, groups=by_day(rows[:n]), sums=sums(rows, bool(iban)),
-                 shown=min(n, len(rows)), q=q, tage=tage, rng=rng, karte=karte, cards=cards, art=art, kat=matcher.by_id.get(kat), total=total, link=link,
+                 shown=min(n, len(rows)), q=f.q, tage=f.tage, rng=rng, f=f, fp_=f.params(), chips=chips, no_moves=["ec", *(k for k in PAY_TYPES if k != "umbuchung")], pay_types=PAY_TYPES, marks=MARKS, cards=cards, art=f.art,
+                 total=total, link=link, keep=enc(params),
                  base=base, months=month_options(s, iban), cats=matcher.cats, fmt_iban=sepa.format_iban, more=n + PAGE,
-                 query=urlencode({**params, **({"konto": iban} if iban else {})}), bank_refresh=refresh_info(s), here=link())
+                 query=enc({**params, "konto": iban}), bank_refresh=refresh_info(s), here=link())
 
 
 @router.get("/admin/finanzen/konto")
@@ -399,30 +481,26 @@ def account_default():
 
 
 @router.get("/admin/finanzen/umsaetze", response_class=HTMLResponse)
-def all_txns(request: Request, q: str = "", tage: str = "90", art: str = "", kat: int = 0, n: int = PAGE,
-             karte: str = "", s: Session = Depends(get_session)):
-    return _txn_page(request, s, "", q, tage, art, kat, n, karte)
+def all_txns(request: Request, f: Filters = Depends(), n: int = PAGE, s: Session = Depends(get_session)):
+    return _txn_page(request, s, "", f, n)
 
 
 @router.get("/admin/finanzen/konto/{iban}", response_class=HTMLResponse)
-def account_page(request: Request, iban: str, q: str = "", tage: str = "90", art: str = "", kat: int = 0, n: int = PAGE,
-                 karte: str = "", s: Session = Depends(get_session)):
-    return _txn_page(request, s, iban, q, tage, art, kat, n, karte)
+def account_page(request: Request, iban: str, f: Filters = Depends(), n: int = PAGE, s: Session = Depends(get_session)):
+    return _txn_page(request, s, iban, f, n)
 
 
 @router.get("/admin/finanzen/umsaetze.csv")
-def txns_csv(konto: str = "", q: str = "", tage: str = "90", art: str = "", kat: int = 0, karte: str = "",
-             s: Session = Depends(get_session)):
+def txns_csv(konto: str = "", f: Filters = Depends(), s: Session = Depends(get_session)):
     """Aktuelle Auswahl als CSV (Excel: Semikolon, UTF-8 mit BOM)."""
     import csv
     import io
 
     safe = lambda v: ("'" + v) if v[:1] in ("=", "+", "-", "@", "\t") else v  # noqa: E731 – keine Formeln aus Zwecken
-    start, end = span(tage)
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";")
     w.writerow(["Datum", "Konto", "IBAN", "Gegenseite", "IBAN Gegenseite", "Verwendungszweck", "Kategorie", "Betrag", "Status", "Bemerkung", "Mandat/Karte"])
-    for r in txn_rows(s, sepa.normalize_iban(konto), start, end, q, art, kat, karte=karte):
+    for r in f.rows(s, sepa.normalize_iban(konto)):
         t = r["t"]
         w.writerow([f"{t.booking_date:%d.%m.%Y}" if t.booking_date else "", safe(r["account"]), r["iban"], safe(r["title"]),
                     r["other_iban"], safe(" ".join(t.purpose.split())), safe(r["cat"].name) if r["cat"] else "",

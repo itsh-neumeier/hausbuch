@@ -147,7 +147,7 @@ def test_filter_by_card():
         for n in "13":  # zwei Karten derselben Person: ein Eintrag im Filter
             c.post(f"/admin/finanzen/lastschriften/{ids[n]}", data={"name": "Erika"})
         page = c.get(f"/admin/finanzen/umsaetze?karte={ids['1']}").text
-        assert f'<option value="{ids["1"]}" selected>Karte Erika (1, 3)</option>' in page and page.count(">Karte Erika (") == 1
+        assert f'value="{ids["1"]}" data-one checked> Karte Erika (1, 3)</label>' in page and page.count("> Karte Erika (") == 1
         assert shown(f"karte={ids['1']}") == ["Laden 1", "Laden 3"] == shown(f"karte={ids['1']}&art=aus", f"konto/{GIRO}")
         assert page.count('class="tx-ic is-ec"') == 2 and f"karte={ids['1']}" in page.split("umsaetze.csv?")[1][:80]
         link = re.findall(rf'href="(/admin/finanzen/konto/{GIRO}[^"]*)"', c.get("/admin/finanzen/lastschriften").text)
@@ -155,3 +155,49 @@ def test_filter_by_card():
         csv = c.get(f"/admin/finanzen/umsaetze.csv?karte={ids['2']}").text
         assert "Laden 2" in csv and "Laden 1" not in csv
         assert len(shown("karte=99999")) == len(shown("karte=x")) == 5  # unbekannte Karte: ungefiltert
+
+
+def test_multi_filter():
+    from app.db import FinCategory
+
+    save = "DE75512108001245126199"
+    with TestClient(app) as c:
+        _load([])
+        d = date.fromisoformat(DAY)
+        with SessionLocal() as s:
+            own = s.query(Building).first()
+            old, own.reserve_iban = own.reserve_iban, save
+            T = bankimport.Txn
+            konten.store(s, [T(GIRO, d, -1.0, "Debitk.1 2028-12", "Laden Eins", info="KARTENZAHLUNG"), T(GIRO, d, -20.0, "Debitk.2 2028-12", "Laden Zwei", info="KARTENZAHLUNG"),
+                             T(GIRO, d, -30.0, "1048/. Spotify AB, Ihr Einkauf bei Spotify AB", "PayPal Europe", info="LASTSCHRIFT"),
+                             T(GIRO, d, -40.0, "Beitrag", "Verein", info="FOLGELASTSCHRIFT"), T(GIRO, d, -50.0, "Miete", "Vermieter", info="Dauerauftrag"),
+                             T(GIRO, d, 600.0, "Lohn", "Arbeitgeber", info="GEHALT"), T(GIRO, d, -70.0, "Sparen", "Max", iban=save), T(GIRO, d, -8.0, "Entgelt", "", info="ABSCHLUSS")])
+            ids = {m.card[6:]: m.id for m in s.query(Mandate)}
+            konten.invalidate()
+            s.commit()
+        try:
+            def got(q, base="umsaetze"):
+                r = c.get(f"/admin/finanzen/{base}?{q}")
+                assert r.status_code == 200
+                return sorted(abs(float(x.replace(".", "").replace(",", "."))) for x in re.findall(r'class="tx-amt[^"]*">\+?(-?[\d.,]+)', r.text))
+
+            assert got("karte=ohne-ec") == [8, 30, 40, 50, 70, 600] and got("karte=ec") == [1, 20]
+            for k, want in (("lastschrift", 40), ("dienst", 30), ("ueberweisung", 50), ("eingang", 600), ("umbuchung", 70), ("sonst", 8)):
+                assert got(f"karte={k}") == [want], k
+            assert got(f"karte={ids['1']}&karte=lastschrift") == [1, 40]
+            assert got("von=20&bis=50") == [20, 30, 40, 50] == got("von=50&bis=20,00") and got("karte=ohne-ec&von=50,00&art=aus&kat=&nur=") == [50]
+            assert got("nur=notiz") == [] and got("kat=x&karte=quatsch&von=abc") == got("")  # Unbekanntes filtert nicht
+            page = c.get(f"/admin/finanzen/umsaetze?karte=ohne-ec&von=20").text
+            assert "Alles außer Karten ✕" in page and "ab 20 € ✕" in page and page.count("karte=ohne-ec") >= 2
+            assert 'value="lastschrift" checked' in page and 'data-all >' in page
+            csv = c.get("/admin/finanzen/umsaetze.csv?karte=ohne-ec&von=20").text
+            assert "Vermieter" in csv and "Laden" not in csv and "Entgelt" not in csv
+            with SessionLocal() as s:
+                a, b = [x.id for x in s.query(FinCategory).limit(2)]
+            page = c.get(f"/admin/finanzen/konto/{GIRO}?kat={a}&kat={b}").text
+            assert f"kat={a}&amp;kat={b}" in page and "Alle Filter entfernen" in page
+        finally:
+            with SessionLocal() as s:
+                s.query(Building).first().reserve_iban = old
+                s.commit()
+            konten.invalidate()
