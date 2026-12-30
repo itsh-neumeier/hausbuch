@@ -366,6 +366,7 @@ class SepaExport(Base):
     created_by: Mapped[str] = mapped_column(String(100), default="")
     status: Mapped[str] = mapped_column(String(10), default="open")  # open = erzeugt | done = eingereicht/ausgeführt
     arrived: Mapped[bool] = mapped_column(Boolean, default=False)  # von Hand bestätigt: Geld ist auf dem Konto
+    planned: Mapped[bool] = mapped_column(Boolean, default=False)  # App bucht am Ausführungstag selbst (Umbuchungen)
     late_notified: Mapped[bool] = mapped_column(Boolean, default=False)  # Warnung „nicht angekommen“ schon verschickt
     manual: Mapped[bool] = mapped_column(Boolean, default=False)  # statt Datei: eine Einzelüberweisung von Hand
     manual_purpose: Mapped[str] = mapped_column(String(140), default="")  # Verwendungszweck mit Kennung
@@ -393,6 +394,7 @@ class ReserveEntry(Base):
     bank_line_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # Umsatz Rücklagenkonto (Kontoauszug)
     main_line_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # Umsatz Hauptkonto (Kontoauszug)
     fin_txn_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # erstattete Rechnung (Hauptkonto-Umsatz)
+    send_state: Mapped[str] = mapped_column(String(10), default="")  # einzeln gebucht: "" offen | gesendet | unklar
     export_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
     note: Mapped[str] = mapped_column(String(140), default="")  # Verwendungszweck bzw. Notiz
 

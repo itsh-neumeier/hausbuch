@@ -460,11 +460,21 @@ def test_monthly_run_submits_via_fints(monkeypatch):
             s.add(ReservePlan(building_id=bid, name="Immobilie · Grundsteuer", label="GRUNDSTEUER", annual_amount=600,
                               interval=1, start=nxt.strftime("%Y-%m"), funding="sepa", category="immobilie", active=True))
             s.commit()
-        BANK.pay_challenges = [FakeTAN(decoupled=True)]
-        BANK.polls_pending = 2  # pushTAN erst nach zwei Abfragen freigegeben
         with SessionLocal() as s:
             msg = reserves.monthly_run(s, s.get(Building, bid), today=send_day, force=True)
-        assert "per FinTS eingereicht" in msg
+            ex = s.query(SepaExport).one()
+        # eigene Konten: keine Terminüberweisung, die App bucht am Ausführungstag selbst
+        assert "geplant" in msg and ex.planned and ex.status == "open" and not BANK.sent
+        early = datetime.combine(ex.exec_date - timedelta(days=1), datetime.min.time()).replace(hour=12)
+        assert banking.planned_tick(early) == [] and banking.planned_tick(early.replace(hour=3) + timedelta(days=1)) == []
+        BANK.pay_challenges = [FakeTAN(decoupled=True)]
+        BANK.polls_pending = 2  # pushTAN erst nach zwei Abfragen freigegeben
+        with SessionLocal() as s:  # am Ausführungstag
+            x = s.query(SepaExport).one()
+            x.xml = x.xml.replace(x.exec_date.isoformat(), date.today().isoformat())
+            x.exec_date = date.today()
+            s.commit()
+        assert "1 von 1 Umbuchung(en)" in banking.planned_tick(datetime.now().replace(hour=12))[0]
         for _ in range(100):
             with SessionLocal() as s:
                 ex = s.query(SepaExport).one()
@@ -472,7 +482,7 @@ def test_monthly_run_submits_via_fints(monkeypatch):
                     break
             time.sleep(0.05)
         assert ex.status == "done" and ex.confirmed_by.startswith("FinTS")
-        assert BANK.sent[-1]["seg"] == "HKCSE" and "GRUNDSTEUER" in BANK.sent[-1]["xml"]  # eine Zuführung → Termin-Einzelüberweisung
+        assert BANK.sent[-1]["seg"] == "HKCCS" and "GRUNDSTEUER" in BANK.sent[-1]["xml"]
         mail = sent[-1]
         assert "per FinTS" in mail["Subject"] and not any((p.get_filename() or "").endswith(".xml") for p in mail.walk())
 

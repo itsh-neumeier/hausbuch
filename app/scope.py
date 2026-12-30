@@ -26,7 +26,7 @@ _BANKING_GET = re.compile("|".join((
     r"/admin/bank/job/\d+/poll", r"/account(/2fa)?", r"/api/push/config")))
 _BANKING_POST = re.compile("|".join((
     r"/admin/finanzen/(txn|gegenrechnen|budget)/\d+", r"/admin/finanzen/limits",
-    r"/admin/bank/(refresh|transfer)", r"/admin/bank/(export|job)/\d+",
+    r"/admin/bank/(refresh|transfer)", r"/admin/bank/(export|job)/\d+", r"/admin/bank/export/\d+/(pause|unclear)",
     r"/account", r"/account/2fa/(enable|recovery|disable|renew)", r"/api/push/(subscribe|unsubscribe|test)")))
 
 

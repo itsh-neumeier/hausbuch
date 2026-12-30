@@ -243,7 +243,7 @@ def collect(s: Session, p: Pseudo) -> tuple[dict, list[dict]]:
                                       "nicht im Auszug des Rücklagenkontos.",
                                       "Im Online-Banking prüfen, ob der Auftrag ausgeführt wurde. Nicht ungeprüft neu einreichen."))
         old = [e for e in s.query(SepaExport).filter(SepaExport.building_id == bld.id, SepaExport.status == "open")
-               if e.created_at and e.created_at < datetime.now() - timedelta(days=7)]
+               if not e.planned and e.created_at and e.created_at < datetime.now() - timedelta(days=7)]
         for e in old:
             rules.append(_finding("Auftrag nicht als ausgeführt bestätigt", "abgleich", "mittel",
                                   [p.tok("B", f"ex{e.id}", e.filename or f"Auftrag {e.id}")],

@@ -424,10 +424,16 @@ Direkte Verbindung zur Bank (FinTS 3.0, PIN/TAN, z. B. Sparkasse mit S-pushTAN),
   bleiben. Stornierte Vormerkungen verschwinden beim nächsten Abruf.
 - **Nach jedem Auftrag** werden die beteiligten Konten im selben Bankdialog gleich neu abgerufen (keine weitere TAN).
 - **Sofort einreichen** (Rücklagen → Konten, je Gebäude): Neue Aufträge (Sammelauftrag, Gutschriften) gehen direkt
-  an die Bank; der Monatslauf reicht am Versandtag als Terminüberweisung ein, wartet bis zu 4 Minuten auf die pushTAN
-  und meldet sich sonst per Push. Die Mail kommt dann ohne XML-Anhang.
+  an die Bank. Der Monatslauf bereitet den Auftrag am Versandtag vor und bucht ihn am Ausführungstag ab 6 Uhr selbst.
+  Verlangt die Bank eine TAN, wartet er bis zu 4 Minuten und meldet sich sonst per Push. Die Mail kommt ohne XML-Anhang.
+- **Buchungspaket:** Aufträge zwischen eigenen Konten desselben Zugangs bleiben in der App ein Auftrag, gehen aber Posten
+  für Posten als Umbuchung an die Bank (oder als Einzelüberweisung, wenn sie keine Umbuchung erlaubt). Umbuchungen bucht
+  die Bank sofort. Der Stand wird je Posten gesichert: Ein abgelehnter Posten bleibt offen, erneutes Einreichen schickt nur
+  die offenen. Bricht die Verbindung mitten in einem Posten ab, gilt er als „unklar“ und wird erst wieder gesendet, wenn du
+  im Online-Banking geprüft und „Wurde nicht gebucht“ gewählt hast. Für eine Ausführung in der Zukunft braucht die App die
+  gespeicherte PIN, denn Umbuchungen gibt es nicht als Terminauftrag.
 - **Aufträge einreichen:** offene SEPA-Aufträge der App (Sammelauftrag Rücklagen, Gutschriften, Überweisung vom
-  Sparkonto mit Kennung) mit TAN freigeben. Eine Zukunfts-Ausführung geht als Termin(sammel)überweisung, oder du wählst
+  Sparkonto mit Kennung) mit TAN freigeben. An fremde Konten geht eine Zukunfts-Ausführung als Termin(sammel)überweisung, oder du wählst
   „sofort ausführen“. Danach gilt der Auftrag als eingereicht und zählt in den Töpfen, sobald das Geld gebucht ist. Erlaubt die Bank keine
   Sammelüberweisung, werden die Überweisungen einzeln eingereicht.
 - **Empfängerprüfung bei Sammelaufträgen:** Die Bank prüft erst alle Empfängernamen, danach reicht die App den Auftrag

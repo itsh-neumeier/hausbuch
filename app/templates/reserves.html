@@ -169,7 +169,7 @@ z. B. „Trinkwasser“ oder „IPTV“ das Häkchen <b>„Rücklage bilden“</
       <span class="muted" id="rl-count">{{ items|length }} Überweisung(en)</span></div>
   </div>
   <button {% if problems %}disabled title="Erst Konten eintragen"{% endif %}>{{ 'Einreichen' if direkt_in else 'SEPA-Datei erzeugen' }}</button>
-  <p class="muted">{% if direkt_in %}Geht als ein Sammelauftrag an die Bank, du gibst ihn per TAN frei.{% else %}Eine Sammelüberweisung im Format {{ bld.sepa_format }}. Nach dem Hochladen im Online-Banking unten als ausgeführt bestätigen.{% endif %}</p>
+  <p class="muted">{% if direkt_in %}Die App bucht jeden Posten einzeln als Umbuchung, sofort oder am Ausführungstag. Verlangt die Bank eine TAN, fragt die App nach.{% else %}Eine Sammelüberweisung im Format {{ bld.sepa_format }}. Nach dem Hochladen im Online-Banking unten als ausgeführt bestätigen.{% endif %}</p>
   {% else %}<p class="muted">Keine offenen Beträge – alle abgeschlossenen Abrechnungen und festen Rücklagen sind zurückgelegt.</p>{% endif %}
 </form>
 
@@ -189,10 +189,14 @@ z. B. „Trinkwasser“ oder „IPTV“ das Häkchen <b>„Rücklage bilden“</
       {% else %}<span class="badge" style="background:#dcfce7;color:#166534">✓ ausgeführt</span>{% endif %}
       <span class="muted" style="font-size:12px">{{ ex.confirmed_at.strftime('%d.%m.%Y') if ex.confirmed_at }}{% if ex.confirmed_by %} · {{ ex.confirmed_by }}{% endif %}</span>
       <form method="post" action="/admin/reserves/export/{{ ex.id }}/confirm" style="display:inline" onsubmit="return confirm('Bestätigung zurücknehmen?')"><input type="hidden" name="undo" value="1"><button class="sec">zurücknehmen</button></form>
+    {% elif pkg[ex.id].unclear or ex.planned %}
+      <span class="badge" style="background:#fef3c7;color:#92400e">{{ 'unklar' if pkg[ex.id].unclear else 'geplant' }}</span>
+      {% if pkg[ex.id].sent %}<span class="muted">{{ pkg[ex.id].sent }} von {{ pkg[ex.id].n }} gebucht</span>{% endif %}
+      <br>{% if pkg[ex.id].unclear %}{{ pkg[ex.id].unclear }} Posten im Online-Banking prüfen.{% else %}Die App bucht am {{ ex.exec_date.strftime('%d.%m.%Y') }} selbst.{% endif %} <a href="/admin/finanzen/zahlung#auftraege">Zum Auftrag</a>
     {% else %}
-      <span class="badge" style="background:#fef3c7;color:#92400e">⏳ wartet auf Ausführung</span>
+      <span class="badge" style="background:#fef3c7;color:#92400e">⏳ {{ '%d von %d gebucht'|format(pkg[ex.id].sent, pkg[ex.id].n) if pkg[ex.id].sent else 'wartet auf Ausführung' }}</span>
       {% set debtor_iban = (bld.account_iban if ex.kind == 'in' else bld.reserve_iban)|replace(' ', '')|upper %}
-      {% if debtor_iban in fints %}<form method="post" action="/admin/bank/export/{{ ex.id }}" style="display:flex;gap:6px;align-items:center;margin-top:4px" data-confirm="{{ ex.count }} Überweisung(en) über {{ ex.total|eur }} werden per FinTS bei der Bank eingereicht.">
+      {% if debtor_iban in fints %}<form method="post" action="/admin/bank/export/{{ ex.id }}" style="display:flex;gap:6px;align-items:center;margin-top:4px" data-confirm="{{ pkg[ex.id].rest }} Überweisung(en) über {{ pkg[ex.id].rest_sum|eur }} werden per FinTS bei der Bank eingereicht.">
         <input type="hidden" name="back" value="/admin/reserves?building={{ bld.id }}">
         {% if not fints[debtor_iban] %}<input type="password" name="pin" placeholder="Bank-PIN" autocomplete="off" required style="max-width:9rem">{% endif %}
         <button>Einreichen</button>{% if ex.exec_date and ex.exec_date > today and not ex.manual %}<button class="sec" name="now" value="1">sofort</button>{% endif %}</form>{% endif %}
@@ -427,7 +431,7 @@ z. B. „Trinkwasser“ oder „IPTV“ das Häkchen <b>„Rücklage bilden“</
   {% for e in entries %}
   <tr><td>{{ e.booking_date.strftime('%d.%m.%Y') if e.booking_date else '' }}</td><td>{{ kinds.get(e.kind, e.kind) }}</td>
     <td>{{ names.get(e.ref, e.name) }}</td><td>{{ parties[e.party_id].name if e.party_id in parties else '' }}</td>
-    <td class="r">{{ e.amount|eur }}{% if e.export_id in open_ids %} <span class="muted">(vorgemerkt)</span>{% elif e.id in moving_ids %} <span class="muted">(unterwegs)</span>{% endif %}
+    <td class="r">{{ e.amount|eur }}{% if e.id in moving_ids %} <span class="muted">(unterwegs)</span>{% elif e.export_id in open_ids and not e.bank_line_id %} <span class="muted">({{ 'unklar' if e.send_state == 'unklar' else 'vorgemerkt' }})</span>{% endif %}
       {% if e.main_line_id %}<span class="badge" title="im Kontoauszug des Hauptkontos gefunden">H ✓</span>{% endif %}
       {% if e.bank_line_id %}<span class="badge" title="im Kontoauszug des Rücklagenkontos gefunden">R ✓</span>{% endif %}</td><td><span class="muted" style="font-size:12px">{{ e.note }}</span></td>
     <td style="white-space:nowrap"><form method="post" action="/admin/reserves/entry/{{ e.id }}/move" style="display:inline-flex;gap:4px">

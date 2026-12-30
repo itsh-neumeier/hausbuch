@@ -268,6 +268,8 @@ class Job:
     client: Any = None
     challenge: Any = None
     stage: str = "init"
+    running: bool = False  # Buchungspaket wird gerade im Hintergrund abgearbeitet
+    stop: bool = False
     started: float = field(default_factory=time.time)
     done: bool = False
     ok: bool = False
@@ -276,14 +278,19 @@ class Job:
 
     @property
     def waiting(self) -> bool:
-        return self.challenge is not None and not self.done
+        return (self.challenge is not None or self.running) and not self.done
+
+    @property
+    def package(self) -> bool:
+        return bool(self.params.get("package"))
 
     def challenge_info(self) -> dict:
         from fints.client import NeedVOPResponse
 
         ch = self.challenge
         if ch is None:
-            return {}
+            n = sum(1 for x in self.steps if _item(x))
+            return {"type": "progress", "text": f"Umbuchung {min(self.idx + 1, n)} von {n} wird gebucht."} if self.running else {}
         if isinstance(ch, NeedVOPResponse):
             r = ch.vop_result.vop_single_result
             return {"type": "vop", "result": str(r.result), "close_name": str(getattr(r, "close_match_name", "") or ""),
@@ -335,9 +342,10 @@ def cleanup(now: Optional[float] = None) -> None:
     now = now or time.time()
     with _jobs_lock:
         for aid, job in list(JOBS.items()):
-            if now - job.started > JOB_TTL:
+            if now - job.started > JOB_TTL and not job.running:
                 with job.lock:
                     _close(job)
+                    _drop_claim(job)
                     job.challenge, job.pin = None, ""
                     if not job.done:
                         job.done, job.message = True, "Abgebrochen: Zeit für die TAN-Freigabe abgelaufen."
@@ -360,7 +368,9 @@ def cancel(access_id: int) -> None:
     with _jobs_lock:
         job = JOBS.pop(access_id, None)
     if job:
+        job.stop = True
         with job.lock:
+            _drop_claim(job)
             _close(job)
             job.done, job.challenge, job.pin = True, None, ""
             job.message = job.message or "Abgebrochen."
@@ -376,6 +386,8 @@ def start(s: Session, acc: BankAccess, kind: str, steps: list, pin: str, title: 
         raise BankError("PIN fehlt.")
     if (running := current_job(acc.id)) is not None and running.waiting and not may_answer(running):
         raise BankError(f"Gerade wartet ein anderer Vorgang auf Freigabe ({running.title}). Bitte danach erneut versuchen.")
+    if running is not None and running.running and not running.done:
+        raise BankError("Gerade werden Umbuchungen gebucht. Bitte kurz warten und erneut versuchen.")
     cancel(acc.id)
     me = scope.current_user.get()
     job = Job(secrets.token_urlsafe(8), acc.id, kind, title, steps, pin, user, me.id if me else 0, params or {})
@@ -398,12 +410,33 @@ def start(s: Session, acc: BankAccess, kind: str, steps: list, pin: str, title: 
                 job.challenge, job.stage = c.init_tan_response, "init"
                 return job
             job.stage = "run"
-            _advance(job)
+            _go(job)
         except Exception as e:  # noqa: BLE001
             _fail(job, e)
         finally:
             _persist(job)
     return job
+
+
+def _go(job: Job) -> None:
+    """Weiterarbeiten: Buchungspakete im Hintergrund (viele Aufträge nacheinander), alles andere sofort."""
+    if not job.package:
+        _advance(job)
+        return
+    job.running = True
+
+    def run():
+        with job.lock:
+            try:
+                if not job.done:
+                    _advance(job)
+            except Exception as e:  # noqa: BLE001
+                _fail(job, e)
+            finally:
+                job.running = False
+                _persist(job)
+
+    threading.Thread(target=run, daemon=True, name=f"fints-paket-{job.access_id}").start()
 
 
 def answer(access_id: int, tan: str = "", vop_ok: bool = False, poll: bool = False) -> Job:
@@ -422,9 +455,11 @@ def answer(access_id: int, tan: str = "", vop_ok: bool = False, poll: bool = Fal
                 if poll:
                     return job
                 if not vop_ok:
+                    _drop_claim(job)
                     _close(job)
                     job.done, job.challenge, job.message = True, None, "Abgebrochen (Empfängerprüfung nicht bestätigt)."
                     return job
+                job.params["vop_ok"] = True  # gilt für alle Posten des Pakets, gleicher Empfänger
                 res = c.approve_vop_response(ch)
             else:
                 if poll and not ch.decoupled:
@@ -432,18 +467,27 @@ def answer(access_id: int, tan: str = "", vop_ok: bool = False, poll: bool = Fal
                 if not ch.decoupled and not tan.strip():
                     return job
                 res = c.send_tan(ch, tan.strip())
+                if isinstance(res, NeedVOPResponse) and job.package and job.params.get("vop_ok"):
+                    res = c.approve_vop_response(res)
             if isinstance(res, NeedRetryResponse):
                 job.challenge = res
                 return job
             job.challenge = None
             if job.stage == "init":
                 job.stage = "run"
+            elif job.package and _item(job.steps[job.idx]):
+                _booked(job, res)
             else:
                 job.results.append(res)
                 job.idx += 1
-            _advance(job)
+            _go(job)
         except Exception as e:  # noqa: BLE001
-            _fail(job, e)
+            if job.package and job.stage == "run" and job.idx < len(job.steps) and _item(job.steps[job.idx]):
+                job.challenge = None
+                _not_booked(job, e)
+                _go(job)
+            else:
+                _fail(job, e)
         finally:
             _persist(job)
     return job
@@ -472,11 +516,98 @@ def _bootstrap(c, acc: BankAccess) -> None:
         log.info("TAN-Medien nicht abrufbar", exc_info=True)
 
 
+def _item(step) -> bool:
+    """Posten eines Buchungspakets: („order“, Konto, Auftrag, Buchungs-ID)."""
+    return step[0] == "order" and len(step) > 3
+
+
+def _drop_claim(job: Job) -> None:
+    """Abgebrochen, bevor die TAN eingegeben war: Der Posten ist sicher nicht gebucht. Bei pushTAN bleibt er unklar."""
+    ch = job.challenge
+    if job.package and ch is not None and job.stage == "run" and job.idx < len(job.steps):
+        step = job.steps[job.idx]
+        if _item(step) and (getattr(ch, "pending_check", False) or not getattr(ch, "decoupled", False)):
+            from . import paket
+
+            paket.mark(step[3], "")
+
+
+def _booked(job: Job, res) -> None:
+    """Antwort der Bank auf einen Posten des Pakets festhalten."""
+    from fints.client import ResponseStatus
+
+    from . import paket
+
+    if getattr(res, "status", None) == ResponseStatus.ERROR:
+        _not_booked(job, BankError("; ".join(f"{r.code} {r.text}" for r in getattr(res, "responses", []))),
+                    refused=not {str(r.code) for r in getattr(res, "responses", [])} & {"0010", "0020"})
+        return
+    paket.mark(job.steps[job.idx][3], paket.SENT, f"FinTS ({job.user or 'App'})")
+    job.params["refused_row"] = 0
+    job.started = time.time()
+    job.results.append(res)
+    job.idx += 1
+
+
+def _not_booked(job: Job, e: Exception, refused: bool = False) -> None:
+    """Abgelehnt → Posten bleibt offen. Verbindung abgebrochen → Posten bleibt „unklar“, das Paket hält an."""
+    from . import paket
+
+    step = job.steps[job.idx]
+    refused = refused or (type(e).__name__ == "PaymentNotReleased" and getattr(e, "certain", True))
+    if refused:
+        paket.mark(step[3], "")
+        if step[2].segment == "HKCUM" and allows(step[1], "HKCCS") is not False:
+            for st in job.steps:  # Bank nimmt hier keine Umbuchung: gleicher Posten als Einzelüberweisung
+                if _item(st) and st[2].segment == "HKCUM":
+                    st[2].segment = ""
+            job.params["no_cum"] = explain(e)[:200]
+            return
+        job.params["refused_row"] = job.params.get("refused_row", 0) + 1
+    else:
+        job.params["broken"] = True
+        log.info("Umbuchung ohne Antwort", exc_info=True)
+    job.params.setdefault("errors", []).append(explain(e)[:300])
+    job.results.append(None)
+    job.idx += 1
+    if job.params.get("broken") or job.params.get("refused_row", 0) >= paket.MAX_REFUSED:
+        job.stop = True
+
+
+def _book_next(job: Job) -> bool:
+    """Nächsten Posten senden; True = Bank wartet auf eine Freigabe."""
+    from fints.client import NeedRetryResponse, NeedVOPResponse
+
+    from . import paket
+
+    step = job.steps[job.idx]
+    if job.stop or not paket.claim(step[3]):
+        job.results.append(None)
+        job.idx += 1
+        return False
+    try:
+        res = _exec(job, step)
+        if isinstance(res, NeedVOPResponse) and job.params.get("vop_ok"):
+            res = job.client.approve_vop_response(res)
+    except Exception as e:  # noqa: BLE001
+        _not_booked(job, e)
+        return False
+    if isinstance(res, NeedRetryResponse):
+        job.challenge = res
+        return True
+    _booked(job, res)
+    return False
+
+
 def _advance(job: Job) -> None:
     from fints.client import NeedRetryResponse
 
     while job.idx < len(job.steps):
         step = job.steps[job.idx]
+        if job.package and _item(step):
+            if _book_next(job):
+                return
+            continue
         if job.kind == "order" and step[0] in ("fetch", "balance"):
             try:  # Nachabruf nach dem Auftrag darf den Auftrag nicht scheitern lassen
                 res = _exec(job, step)
@@ -575,10 +706,12 @@ def _persist(job: Job) -> None:
             acc.state = secretbox.encrypt(state)
         if job.done and not job.params.get("persisted"):
             job.params["persisted"] = True
-            if job.ok:
+            if job.package and job.stage == "run" and not job.ok:  # z. B. Kontoabruf danach fehlgeschlagen: Posten trotzdem melden
+                job.params.setdefault("errors", []).append(job.message)
+            if job.ok or (job.package and job.stage == "run"):
                 try:
                     job.message = PROCESSORS[job.kind](s, acc, job)
-                    _log(acc, f"{job.title}: {job.message}")
+                    _log(acc, f"{job.title}: {job.message}", error=not job.ok)
                 except Exception as e:  # noqa: BLE001
                     s.rollback()
                     acc = s.get(BankAccess, job.access_id)
@@ -588,7 +721,7 @@ def _persist(job: Job) -> None:
                 _log(acc, f"{job.title}: {job.message}", error=True)
             job.pin = ""
         elif job.waiting:
-            acc.last_msg = f"{job.title}: wartet auf Freigabe"
+            acc.last_msg = f"{job.title}: " + ("wird gebucht" if job.running else "wartet auf Freigabe")
         s.commit()
 
 
@@ -715,8 +848,46 @@ def _process_sync(s: Session, acc: BankAccess, job: Job) -> str:
     return _sync_results(s, acc, list(zip(job.steps, job.results)))
 
 
+def _process_package(s: Session, acc: BankAccess, job: Job) -> str:
+    """Ergebnis eines Buchungspakets: fertig erst, wenn jeder Posten angenommen oder im Kontoauszug gefunden ist."""
+    from . import paket, reserves
+
+    ex = s.get(SepaExport, job.params["package"])
+    done = [st for st, r in zip(job.steps, job.results) if _item(st) and r is not None]
+    asked = sum(1 for st in job.steps if _item(st))
+    codes = list(dict.fromkeys(f"{r.code} {r.text}" for st, res in zip(job.steps, job.results) if _item(st) and res is not None
+                               for r in getattr(res, "responses", [])))
+    msg = f"{len(done)} von {asked} Umbuchung(en) über {_de(sum(st[2].total for st in done))} € angenommen"
+    if ex is not None:
+        reserves._finish_exports(s, {ex.id}, f"FinTS ({job.user or 'App'})")
+        s.flush()
+        left = paket.info(s, ex)
+        if left["rest"]:
+            msg += f" · {left['rest']} noch offen ({_de(left['rest_sum'])} €), erneut einreichen schickt nur diese"
+        if left["unclear"]:
+            msg += f" · {left['unclear']} unklar: im Online-Banking prüfen, ob gebucht"
+        job.ok = not (left["rest"] or left["unclear"])
+    if errors := job.params.get("errors"):
+        msg += " · " + "; ".join(dict.fromkeys(errors))[:300]
+    if job.params.get("no_cum"):
+        msg += " · als Einzelüberweisung, die Bank erlaubt hier keine Umbuchung"
+    if codes:
+        msg += " · Bank: " + "; ".join(codes)[:300]
+    rest = [(st, r) for st, r in zip(job.steps, job.results) if st[0] in ("fetch", "balance") and r is not None]
+    if rest:
+        s.commit()  # Stand sichern, bevor der Kontoabruf verarbeitet wird
+        try:
+            msg += " · Konten aktualisiert: " + _sync_results(s, acc, rest)
+        except Exception as e:  # noqa: BLE001
+            msg += f" · Kontoabruf danach fehlgeschlagen ({explain(e)})"
+    return msg
+
+
 def _process_order(s: Session, acc: BankAccess, job: Job) -> str:
     from fints.client import ResponseStatus
+
+    if job.package:
+        return _process_package(s, acc, job)
 
     notes, ok = [], True
     pairs = list(zip(job.steps, job.results))
@@ -808,6 +979,73 @@ def order_steps(acc: BankAccess, order: Order) -> list:
     return steps + sync_steps(acc, ibans, date.today() - timedelta(days=3))
 
 
+def package_steps(s: Session, acc: BankAccess, ex: SepaExport, order: Order) -> Optional[list]:
+    """Auftrag zwischen eigenen Konten → je Posten eine Umbuchung; None = normal einreichen."""
+    from . import paket
+
+    a = find_account(acc, order.debtor.iban)
+    if ex.manual or a is None or not all(find_account(acc, t.creditor.iban) for t in order.transfers):
+        return None
+    es = paket.matching(s, ex, order.transfers)
+    seg = "HKCUM" if allows(a, "HKCUM") else ""
+    if es is None or (not seg and allows(a, "HKCCS") is False):
+        return None
+    out = [("order", a, Order(order.debtor, [t], date.today(), f"{order.msg_id[:30]}-{i}"[:35], order.label, ex.id, seg),
+            e.id) for i, (t, e) in enumerate(zip(order.transfers, es), 1) if not e.send_state and not paket.linked(e)]
+    if not out:
+        raise BankError("Kein Posten offen: Alle sind gebucht oder noch unklar.")
+    ibans = {sepa.normalize_iban(order.debtor.iban)} | {sepa.normalize_iban(t.creditor.iban) for t in order.transfers}
+    return out + sync_steps(acc, ibans, date.today() - timedelta(days=3))
+
+
+def plan_export(s: Session, ex: SepaExport) -> Optional[str]:
+    """Umbuchungen gibt es nicht als Terminauftrag: Die App bucht das Paket am Ausführungstag selbst. None = nicht nötig."""
+    if ex.manual or not ex.exec_date or ex.exec_date <= date.today():
+        return None
+    order = order_for_export(s, ex)
+    acc = access_for_iban(s, order.debtor.iban)
+    if acc is None or not acc.pin or package_steps(s, acc, ex, order) is None:
+        return None
+    ex.planned = True
+    s.commit()
+    return f"Geplant: Die App bucht {ex.count} Umbuchung(en) über {_de(ex.total)} € am {ex.exec_date:%d.%m.%Y} selbst."
+
+
+def planned_tick(now: Optional[datetime] = None) -> list[str]:
+    """Geplante Pakete am Ausführungstag ab 6 Uhr buchen; je Auftrag ein Versuch, danach Hinweis per Push."""
+    now = now or datetime.now()
+    out = []
+    if now.hour < 6:
+        return out
+    with SessionLocal() as s:
+        due = [x.id for x in s.query(SepaExport).filter(SepaExport.planned.is_(True), SepaExport.status == "open",
+                                                        SepaExport.exec_date <= now.date()).order_by(SepaExport.id)]
+    for eid in due:
+        url, tag = "/admin/finanzen/zahlung#auftraege", f"fints-order-{eid}"
+        try:
+            with SessionLocal() as s:
+                ex = s.get(SepaExport, eid)
+                acc = access_for_iban(s, order_for_export(s, ex).debtor.iban)
+                if acc is not None and (j := current_job(acc.id)) is not None and not j.done:
+                    continue  # gerade ein anderer Vorgang, nächste Runde
+                ex.planned = False
+                s.commit()
+                acc, job = submit_export(s, ex, "Automatik")
+                aid = acc.id
+            job = await_release(aid, job)
+            if job.waiting:
+                cancel(aid)
+                _notify("Rücklagen: Freigabe nötig", "Die Bank verlangt eine Bestätigung. Bitte unter Zahlungen → Aufträge einreichen.", tag, url)
+            elif not job.ok:
+                _notify("Rücklagen nicht vollständig gebucht", job.message, tag, url)
+            out.append(f"{eid}: {job.message}")
+        except Exception as e:  # noqa: BLE001
+            log.info("Geplantes Paket", exc_info=True)
+            _notify("Rücklagen nicht gebucht", explain(e), tag, url)
+            out.append(f"{eid}: {e}")
+    return out
+
+
 def _order_steps(acc: BankAccess, order: Order) -> list:
     a = find_account(acc, order.debtor.iban)
     if a is None:
@@ -852,7 +1090,7 @@ def due_slot(acc: BankAccess, now: datetime) -> Optional[str]:
 def await_release(aid: int, job: Job, seconds: int = 240) -> Job:
     """Im Hintergrund auf eine pushTAN-Freigabe warten (Statusabfrage wie die Webseite)."""
     deadline = time.time() + seconds
-    while job.waiting and job.challenge_info().get("type") in ("decoupled", "check") and time.time() < deadline:
+    while job.waiting and job.challenge_info().get("type") in ("decoupled", "check", "progress") and time.time() < deadline:
         time.sleep(BACKGROUND_POLL)
         try:
             job = answer(aid, poll=True)
@@ -913,17 +1151,31 @@ def auto_tick(now: Optional[datetime] = None) -> list[str]:
 
 
 # --------------------------------------------------------------------------- Aufträge sofort einreichen
-def submit_export(s: Session, ex: SepaExport, user: str = "", pin: str = "", back: str = "") -> tuple[BankAccess, Job]:
+def submit_export(s: Session, ex: SepaExport, user: str = "", pin: str = "", back: str = "",
+                  now: bool = False) -> tuple[BankAccess, Job]:
     """SEPA-Auftrag der App per FinTS einreichen (TAN-Freigabe folgt)."""
     order = order_for_export(s, ex)
     acc = access_for_iban(s, order.debtor.iban)
     if acc is None:
         raise BankError("Kein Bankzugang mit dem Auftraggeberkonto – erst Bankzugang verbinden.")
+    if now:
+        order.exec_date = date.today()
     pin = pin or secretbox.maybe_decrypt(acc.pin or "") or ""
     if not pin:
         raise BankError("PIN nicht gespeichert – Auftrag unter Finanzen → Bankzugang mit PIN einreichen.")
-    job = start(s, acc, "order", order_steps(acc, order), pin, f"Auftrag {order.label}", user,
-                {"order": order, "back": back})
+    params = {"order": order, "back": back}
+    steps = None
+    if order.exec_date <= date.today():
+        steps = package_steps(s, acc, ex, order)
+    elif package_steps(s, acc, ex, order):
+        raise BankError("Umbuchungen gibt es nicht als Terminauftrag. Mit gespeicherter PIN bucht die App am Ausführungstag "
+                        "selbst; sonst dann einreichen oder jetzt „Sofort ausführen“ wählen.")
+    if steps:
+        params["package"] = ex.id
+    job = start(s, acc, "order", steps or order_steps(acc, order), pin, f"Auftrag {order.label}", user, params)
+    if ex.planned:
+        ex.planned = False
+        s.commit()
     return acc, job
 
 
@@ -973,6 +1225,7 @@ def _auto_run() -> None:
     if not _auto_lock.acquire(blocking=False):
         return
     try:
+        planned_tick()
         auto_tick()
     except Exception:  # noqa: BLE001
         log.exception("FinTS-Automatik")
@@ -1031,13 +1284,16 @@ def _safe_back(url: str) -> str:
 
 def _job_redirect(acc: BankAccess, job: Job, prefix: str = ""):
     if job.waiting:
-        return _redirect("/admin/finanzen/freigabe", (prefix + " · " if prefix else "") + "Freigabe nötig")
+        return _redirect("/admin/finanzen/freigabe", (prefix + " · " if prefix else "")
+                         + ("Umbuchungen werden gebucht" if job.running else "Freigabe nötig"))
     text = job.message or ("Erledigt" if job.ok else "Fehlgeschlagen")
     return _redirect(_safe_back(job.params.get("back", "")) or _back(acc), (prefix + " · " if prefix else "") + text)
 
 
 def open_exports(s: Session) -> list[dict]:
     """Noch nicht ausgeführte Aufträge der App, die über einen Bankzugang eingereicht werden können."""
+    from . import paket
+
     out = []
     q = scope.filter_query(s.query(SepaExport).filter(SepaExport.status == "open"), SepaExport.building_id)
     for ex in q.order_by(SepaExport.id.desc()):
@@ -1047,7 +1303,7 @@ def open_exports(s: Session) -> list[dict]:
         debtor = bld.account_iban if ex.kind == "in" else bld.reserve_iban
         acc = access_for_iban(s, debtor)
         a = find_account(acc, debtor) if acc else None
-        out.append({"ex": ex, "bld": bld, "access": acc, "debtor": debtor, "account": a,
+        out.append({"ex": ex, "info": paket.info(s, ex), "bld": bld, "access": acc, "debtor": debtor, "account": a,
                     "future": bool(ex.exec_date and ex.exec_date > date.today() and not ex.manual)})
     return out
 
@@ -1173,18 +1429,41 @@ async def export_submit(request: Request, eid: int, s: Session = Depends(get_ses
     if not _confirmed(form):
         return _redirect(back or "/admin/finanzen/zahlung#auftraege", "Nicht eingereicht – zur Bestätigung „AUSFÜHREN“ eingeben.")
     try:
-        order = order_for_export(s, ex)
-        if form.get("now"):
-            order.exec_date = date.today()
-        acc = access_for_iban(s, order.debtor.iban)
-        if acc is None:
-            raise BankError("Kein Bankzugang mit dem Auftraggeberkonto – erst Bankzugang verbinden.")
-        steps = order_steps(acc, order)
-        job = start(s, acc, "order", steps, _pin(acc, form), f"Auftrag {order.label}", _user(request),
-                    {"order": order, "back": back})
+        if not form.get("now") and (msg := plan_export(s, ex)):
+            return _redirect(back, msg)
+        acc, job = submit_export(s, ex, _user(request), str(form.get("pin", "") or ""), back, now=bool(form.get("now")))
     except (BankError, sepa.SepaError, ET.ParseError) as e:
         return _redirect(back or "/admin/finanzen/zahlung#auftraege", f"Nicht eingereicht: {e}")
     return _job_redirect(acc, job)
+
+
+@router.post("/admin/bank/export/{eid}/pause")
+def export_pause(eid: int, s: Session = Depends(get_session)):
+    """Geplante Buchung aufheben; der Auftrag bleibt offen."""
+    ex = s.get(SepaExport, eid)
+    if ex is None or not scope.can(ex.building_id):
+        raise HTTPException(404)
+    ex.planned = False
+    s.commit()
+    return _redirect("/admin/finanzen/zahlung#auftraege", "Planung aufgehoben, der Auftrag bleibt offen.")
+
+
+@router.post("/admin/bank/export/{eid}/unclear")
+async def export_unclear(request: Request, eid: int, s: Session = Depends(get_session)):
+    """Unklare Posten nach Prüfung im Online-Banking: gebucht oder nicht gebucht."""
+    from . import paket, reserves
+
+    ex = s.get(SepaExport, eid)
+    if ex is None or not scope.can(ex.building_id):
+        raise HTTPException(404)
+    booked = (await request.form()).get("booked") == "1"
+    for e in paket.entries(s, ex):
+        if e.send_state == paket.UNCLEAR:
+            e.send_state = paket.SENT if booked else ""
+    s.flush()
+    reserves._finish_exports(s, {ex.id}, _user(request) or "Verwalter")
+    s.commit()
+    return _redirect("/admin/finanzen/zahlung#auftraege", "Als gebucht übernommen." if booked else "Wieder offen, bitte erneut einreichen.")
 
 
 @router.post("/admin/bank/refresh")
@@ -1267,6 +1546,9 @@ async def job_answer(request: Request, aid: int, s: Session = Depends(get_sessio
     acc = _acc(s, aid)
     if (j := current_job(aid)) is not None and not may_answer(j):
         return _redirect(_back(acc), "Diesen Vorgang hat jemand anderes gestartet.")
+    if j is not None and j.running and not j.done:
+        j.stop = j.stop or bool(form.get("cancel"))
+        return _redirect("/admin/finanzen/freigabe", "Wird nach dem laufenden Posten angehalten" if j.stop else "Umbuchungen werden gebucht")
     if form.get("cancel"):
         running = JOBS.get(aid)
         back = (_safe_back(running.params.get("back", "")) if running else "") or _back(acc)
@@ -1288,6 +1570,8 @@ def job_poll(aid: int):
     """pushTAN: Seite fragt regelmäßig, ob die Freigabe in der App erfolgt ist."""
     if (j := current_job(aid)) is not None and not may_answer(j):
         return JSONResponse({"state": "gone", "message": "Diesen Vorgang hat jemand anderes gestartet."}, status_code=403)
+    if j is not None and j.running and not j.done:  # Paket läuft im Hintergrund weiter
+        return JSONResponse({"state": "waiting", "info": j.challenge_info()})
     try:
         job = answer(aid, poll=True)
     except BankError as e:

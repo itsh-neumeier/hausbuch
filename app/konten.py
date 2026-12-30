@@ -447,9 +447,13 @@ def todos(s: Session, d: dict, res: list, exports: list) -> list[dict]:
     if d["room"] is not None and d["room"] < 0:
         add("hoch", "Hauptkonto wird knapp", f"es fehlen voraussichtlich {eur(d['room'])} bis {d['end']:%d.%m.}",
             "/admin/finanzen/budget")
+    if unclear := [e for e in exports if e["info"]["unclear"]]:
+        add("hoch", "Umbuchung unklar", f"{eur(sum(e['info']['unclear_sum'] for e in unclear))} im Online-Banking prüfen",
+            "/admin/finanzen/zahlung#auftraege")
+    exports = [e for e in exports if not e["ex"].planned and e["info"]["rest"]]
     if exports:
         add("mittel", f"{len(exports)} Auftrag einreichen" if len(exports) == 1 else f"{len(exports)} Aufträge einreichen",
-            eur(sum(e["ex"].total for e in exports)), "/admin/finanzen/zahlung#auftraege")
+            eur(sum(e["info"]["rest_sum"] for e in exports)), "/admin/finanzen/zahlung#auftraege")
     for r in res:
         b, base = r["bld"], f"/admin/reserves?building={r['bld'].id}"
         if late := [t for t in reserves.transit(s, b, match=True) if t["late"]]:

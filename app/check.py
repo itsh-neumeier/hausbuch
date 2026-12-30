@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
-from . import learn, reserves
+from . import learn, paket, reserves
 from .accounts import require_admin
 from .api import authenticate
 from .db import Allocation, BankAccess, Billing, Building, FixedCost, ReserveEntry, SelfLoan, SepaExport, get_session
@@ -102,7 +102,7 @@ def building_report(s: Session, bld: Building, clean: Scrub) -> dict:
                        "abbuchung_gefunden": t["main"], "umsatz_wartet_auf_zuordnung": t["match"], "nicht_angekommen": t["late"]}
                       for t in reserves.transit(s, bld, match=True)],
         "auftraege": [{"id": x.id, "art": x.kind, "ausfuehrung": _d(x.exec_date), "anzahl": x.count, "summe": x.total,
-                       "status": x.status} for x in s.query(SepaExport).filter(SepaExport.building_id == bld.id)
+                       "status": x.status, "geplant": bool(x.planned), "einzeln": paket.info(s, x)} for x in s.query(SepaExport).filter(SepaExport.building_id == bld.id)
                       .order_by(SepaExport.id.desc()).limit(30)],
         "selbstkredite": [{"id": ln.id, "name": clean(ln.name), "betrag": ln.amount, "monate": ln.months, "ab": ln.start,
                            "status": ln.status, "offen": reserves.loan_state(s, ln)["open"]}
@@ -119,7 +119,7 @@ def bank_orders(s: Session) -> list[dict]:
             text = str(e.get("m", ""))
             if not text.startswith("Auftrag "):
                 continue
-            m = re.search(r"(\d+) Überweisung\(en\) über ([\d.,]+) €", text)
+            m = re.search(r"(\d+)(?: von \d+)? (?:Überweisung|Umbuchung)\(en\) über ([\d.,]+) €", text)
             out.append({"zeit": e.get("t"), "fehler": bool(e.get("e")), "anzahl": int(m[1]) if m else None,
                         "summe": m[2] if m else None, "codes": re.findall(r"(?:^|[ ;:])([0-9]{4}) (?=[A-ZÄÖÜ*])", text)})
     return out

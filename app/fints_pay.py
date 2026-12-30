@@ -19,7 +19,11 @@ WORST = ("RVNM", "RVMC", "RVNA", "PDNG", MATCH)  # schlechtestes Ergebnis zuerst
 
 
 class PaymentNotReleased(RuntimeError):
-    """Die Bank hat den Auftrag nicht angenommen."""
+    """Die Bank hat den Auftrag nicht angenommen. ``certain``: eindeutig abgelehnt, also sicher nicht gebucht."""
+
+    def __init__(self, text: str, certain: bool = True):
+        super().__init__(text)
+        self.certain = certain
 
 
 class PendingCheck(NeedRetryResponse):
@@ -44,10 +48,23 @@ def _texts(responses) -> str:
     return "; ".join(dict.fromkeys(f"{r.code} {r.text}" for r in responses))
 
 
+def _own(response) -> set:
+    """Rückmeldungen zu den Aufträgen selbst (ohne die zur Nachricht)."""
+    return {str(r.code) for seg in response.find_segments(HIRMS2) for r in seg.responses}
+
+
+def _not_released(responses, own) -> PaymentNotReleased:
+    codes = {str(r.code) for r in responses}
+    certain = bool(codes & OPEN or any(c.startswith("9") for c in codes)) and not own & {"0010", "0020"}
+    return PaymentNotReleased(("Die Bank hat den Auftrag nicht zur Freigabe angenommen, er wurde nicht ausgeführt: " if certain else
+                               "Die Bank hat den Auftrag nicht eindeutig bestätigt, bitte im Online-Banking prüfen: ")
+                              + _texts(responses)[:400], certain)
+
+
 def _refuse_errors(response) -> None:
     bad = [r for r in _all(response) if str(r.code).startswith("9")]
     if bad:
-        raise PaymentNotReleased("Bank hat den Auftrag abgelehnt: " + _texts(bad)[:400])
+        raise PaymentNotReleased("Bank hat den Auftrag abgelehnt: " + _texts(bad)[:400], not _own(response) & {"0010", "0020"})
 
 
 def read_report(data: bytes) -> tuple[list[str], list[str], list[str], str]:
@@ -144,8 +161,7 @@ class PayClient(FinTS3PinTanClient):
         if "3945" not in order.tan and "3076" in codes and "3091" in codes:  # ohne Freigabe ausgeführt (Bagatelle)
             return self._checked(order.resume(order.command_seg, order.response), order.command_seg, order.response)
         if not order.vop_id:
-            raise PaymentNotReleased("Die Bank hat den Auftrag nicht zur Freigabe angenommen, er wurde nicht ausgeführt: "
-                                     + _texts(_all(order.response))[:400])
+            raise _not_released(_all(order.response), _own(order.response))
         ask = NeedVOPResponse(SimpleNamespace(vop_id=order.vop_id, vop_single_result=SimpleNamespace(
             result=worst, close_match_name=", ".join(dict.fromkeys(names))[:300], na_reason=reason)), order.command_seg, order.resume)
         ask.notice, ask.count = order.notice, len(states)
@@ -183,6 +199,5 @@ class PayClient(FinTS3PinTanClient):
         codes = {r.code for r in result.responses}
         own = {r.code for r in response.responses(command_seg)} if response is not None else codes
         if codes & OPEN or not own & {"0010", "0020"}:
-            raise PaymentNotReleased("Die Bank hat den Auftrag nicht zur Freigabe angenommen, er wurde nicht ausgeführt: "
-                                     + _texts(result.responses)[:400])
+            raise _not_released(result.responses, own)
         return result
