@@ -87,7 +87,7 @@ def test_old_default_name_is_migrated():
     from app.db import get_settings, save_settings
 
     with SessionLocal() as s:
-        for before, after in (("ImmoVerwaltung", "Hausbuch"), ("Mein Büro", "Mein Büro")):
+        for before, after in (("ImmoVerwaltung", "Hausbuch"), ("ImmoVerwaltung &  Finanzen", "Hausbuch"), ("Mein Büro", "Mein Büro")):
             save_settings(s, {"admin_app_name": before})
             s.commit()
             branding.migrate(s)
