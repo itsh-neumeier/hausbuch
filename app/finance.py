@@ -141,10 +141,33 @@ class Matcher:
 
         self.own = own_ibans(s)
         self.holder = holder_words(s)
+        self._s, self._net = s, None
+        from .db import BankLine, ReserveEntry
+
+        # Sammelbuchungen nennen keinen Empfänger: dem Rücklagenkonto zugeordnete Umsätze sind trotzdem Umbuchungen
+        self.booked = {d for (d,) in s.query(BankLine.digest).join(ReserveEntry, ReserveEntry.main_line_id == BankLine.id) if d}
+        self.reserve_cat = next((c for c, rules in self.rules if any(r.field == "reserve" for r in rules)), None)
 
     def internal(self, t: FinTxn) -> bool:
         """Umbuchung zwischen eigenen Konten: Der Empfänger ist man selbst, sein Name sagt nichts über den Zweck."""
         return bool(t.iban) and sepa.normalize_iban(t.iban) in self.own
+
+    def is_income(self, t: FinTxn) -> bool:
+        """Eingang von jemandem, der unterm Strich zahlt (Arbeitgeber …) – keine Erstattung zu eigenen Ausgaben."""
+        if (t.amount or 0) <= 0:
+            return False
+        from .learn import name_key
+
+        if self._net is None:
+            self._net = defaultdict(float)
+            for x in self._s.query(FinTxn).filter(FinTxn.account_iban == finance_iban(self._s)):
+                self._net[name_key(x)] += x.amount or 0
+        return self._net.get(name_key(t), t.amount) > 0
+
+    def learned(self, t: FinTxn, cid: Optional[int]) -> Optional[FinCategory]:
+        """Gelernte Kategorie; ein Eingang wie das Gehalt wird dadurch nie zur (negativen) Ausgabe."""
+        c = self.by_id.get(cid) if cid else None
+        return None if c is not None and c.kind in ("variabel", "fix") and self.is_income(t) else c
 
     def category(self, t: FinTxn) -> Optional[FinCategory]:
         if t.category_id and t.category_id in self.by_id:
@@ -174,15 +197,19 @@ class Matcher:
         if best is None and shop and self.memory:
             from .learn import name_key
 
-            best = self.by_id.get(self.memory.get(name_key(t)))
+            best = self.learned(t, self.memory.get(name_key(t)))
         return best
 
     def _match(self, t: FinTxn) -> Optional[FinCategory]:
         if payee.service(t) and (c := self._by_merchant(t)) is not None:
             return c
         name, purpose, iban = norm(t.name), norm(t.purpose), sepa.normalize_iban(t.iban)
+        if not iban and self.reserve_cat is not None and t.digest in self.booked:
+            return self.reserve_cat
         best, best_len, internal = None, 0, self.internal(t)
         for c, rules in self.rules:
+            if c.kind == "einnahme" and (t.amount or 0) < 0:
+                continue  # z. B. „Entgeltabrechnung“ der Bank ist kein Gehalt
             for r in rules:
                 if internal and r.field == "name" and set(r.text.split()) <= self.holder:
                     continue  # Regel auf den eigenen Namen träfe jede Umbuchung
@@ -199,8 +226,7 @@ class Matcher:
         if best is None and self.memory and not internal:
             from .learn import name_key
 
-            cid = self.memory.get(name_key(t))
-            best = self.by_id.get(cid) if cid else None
+            best = self.learned(t, self.memory.get(name_key(t)))
         return best
 
 

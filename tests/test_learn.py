@@ -129,3 +129,33 @@ def test_own_transfers_never_follow_the_own_name():
         with SessionLocal() as s:
             assert f"iban:{RESERVE}" in s.get(FinCategory, cid).rules and cat(s, 585.65).id == cid
         assert listed()
+
+
+def test_salary_never_becomes_a_negative_expense():
+    from app.db import BankLine, ReserveEntry
+    from app.finance import Matcher
+
+    with TestClient(app) as c:
+        _import(c, [tx(f"2026-{m}-28", 1500.0, "Pflegedienst Beispiel", "VERGUETUNG") for m in ("08", "09", "10")]
+                + [tx("2026-10-15", 12.0, "REWE Markt GmbH", "ERSTATTUNG"), tx("2026-10-16", 40.0, "Naturkost Erdgarten GmbH", "ERSTATTUNG"),
+                   tx("2026-10-30", -6.9, "", "ENTGELTABRECHNUNG SIEHE ANLAGE", other=""), tx("2026-10-29", -119.68, "", "SAMMELUEBERWEISUNG", other="")])
+        with SessionLocal() as s:
+            fees = s.query(FinCategory).filter(FinCategory.kind == "fix").first()
+            food = s.query(FinCategory).filter(FinCategory.name == "Lebensmittel").one()
+            one = lambda amount: s.query(FinTxn).filter(FinTxn.amount == amount).first()  # noqa: E731
+            learn.remember(s, learn.name_key(one(1500.0)), fees.id, "lern")
+            learn.remember(s, learn.name_key(one(40.0)), food.id, "lern")
+            line = BankLine(building_id=1, account="main", amount=-119.68, digest=one(-119.68).digest)
+            s.add(line)
+            s.flush()
+            s.add(ReserveEntry(building_id=1, ref="fc:1", amount=119.68, main_line_id=line.id))
+            s.commit()
+            m = Matcher(s)
+            assert m.category(one(1500.0)) is None  # Arbeitgeber: Einnahme statt negativer Ausgabe
+            assert m.category(one(40.0)).id == food.id == m.category(one(12.0)).id  # Erstattungen mindern die Ausgabe weiter
+            assert m.category(one(-6.9)) is None and m.category(one(-119.68)) is m.reserve_cat
+            assert all(learn.suggestions(s, m, [t]).get(t.id, (None,))[0] is None or learn.suggestions(s, m, [t])[t.id][0].kind == "einnahme"
+                       for t in s.query(FinTxn).filter(FinTxn.amount == 1500.0))
+            learn.remember(s, learn.name_key(one(1500.0)), next(k.id for k in m.cats if k.name == "Gehalt"), "hand")
+            s.commit()
+            assert Matcher(s).category(one(1500.0)).name == "Gehalt"

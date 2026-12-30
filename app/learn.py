@@ -157,7 +157,7 @@ def suggestions(s: Session, matcher, txns: list) -> dict[int, tuple]:
         if matcher.category(t) is not None or matcher.internal(t):
             continue
         p = m.predict(features(t))
-        if p and p[0] in matcher.by_id and p[1] >= 0.5:
+        if p and matcher.learned(t, p[0]) is not None and p[1] >= 0.5:
             out[t.id] = (matcher.by_id[p[0]], round(p[1], 2))
     return out
 
