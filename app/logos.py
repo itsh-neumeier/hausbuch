@@ -294,10 +294,16 @@ def fetch(dom: str) -> tuple[Optional[bytes], str]:
 
 
 # --------------------------------------------------------------------------- Empfänger und KI
+def in_house(k: str, person_words: set[str]) -> bool:
+    """Besteht der Name nur aus Namen von Bewohnern und Benutzern? Die haben kein Firmensymbol („Musterfrau Bau GmbH“ schon)."""
+    words = [w for w in k.split() if len(w) >= 4 and w not in {"FAMILIE", "HERR", "FRAU"}]
+    return bool(words) and all(w in person_words for w in words)
+
+
 def merchants(s: Session, days: int = 400) -> list[dict]:
-    """Empfänger der letzten Monate, häufigste zuerst. ``ask`` = Firmenname, der an die KI gehen darf."""
+    """Empfänger der letzten Monate, häufigste zuerst. ``ask`` = Name geht an die KI, sonst steht in ``why`` der Grund."""
     from .konten import own_ibans
-    from .learn import is_merchant, persons
+    from .learn import persons, sanitize
 
     own, pw, out = own_ibans(s), persons(s), {}
     q = s.query(AccountTxn.name, AccountTxn.purpose, AccountTxn.iban).filter(AccountTxn.booking_date >= date.today() - timedelta(days=days))
@@ -309,33 +315,36 @@ def merchants(s: Session, days: int = 400) -> list[dict]:
             continue
         g = out.setdefault(k, {"key": k, "name": name, "n": 0, "ask": False})
         g["n"] += 1
-        g["firm"] = g.get("firm") or is_merchant(name, pw) and not PRIVATE.search(k)
+        if PRIVATE.search(k):
+            g["why"] = "nicht an die KI gegeben, Praxis oder Kanzlei"
+        elif in_house(k, pw):
+            g["why"] = "Name aus dem Haus, keine Firma"
+        elif not payee.merchant(t) and sanitize(name):
+            g["ask"] = True
+        else:
+            g.setdefault("why", "nicht an die KI gegeben, steht nur im Verwendungszweck")
         # Händler hinter PayPal & Co. stehen nur im Verwendungszweck – der geht nie an die KI
-        g["ask"] = g["ask"] or (not payee.merchant(t) and is_merchant(name, pw) and not PRIVATE.search(k))
     return sorted(out.values(), key=lambda g: -g["n"])
 
 
 SYSTEM = ("Du findest zu Firmennamen aus deutschen Kontoumsätzen die offizielle Website. Nutze die Websuche, wenn du die Firma nicht "
           "sicher kennst. „domain“ ist nur die Hauptdomain der Firma oder Kette (z. B. beispiel.de), keine Verzeichnisse, sozialen "
-          "Netzwerke oder Wikipedia. Nicht eindeutig oder keine Website: domain leer. „sicher“ = Wahrscheinlichkeit 0–1.")
+          "Netzwerke oder Wikipedia. Ist es der Name einer Privatperson, suche nicht und lass domain leer. Nicht eindeutig oder keine Website: domain leer. „sicher“ = Wahrscheinlichkeit 0–1.")
 
 
 def ai_domains(s: Session, names: list[str]) -> dict[str, str]:
     """Firmenname → Domain (leer = keine gefunden)."""
     from . import ai
-    from .learn import has_person, persons, sanitize
+    from .learn import sanitize
 
     ids = {f"F{i}": n for i, n in enumerate(names, 1)}
     payload = {"firmen": [{"id": i, "name": sanitize(n)} for i, n in ids.items()]}
-    pw = persons(s)
-    if any(has_person(f["name"], pw) for f in payload["firmen"]):
-        raise ai.AiError("Datenschutzprüfung: Personennamen in der Anfrage, nicht gesendet.")
     schema = {"type": "object", "additionalProperties": False, "required": ["firmen"], "properties": {"firmen": {"type": "array", "items": {
         "type": "object", "additionalProperties": False, "required": ["id", "domain", "sicher"],
         "properties": {"id": {"type": "string"}, "domain": {"type": "string"}, "sicher": {"type": "number"}}}}}}
     answer, _ = ai.ask(s, "symbole", SYSTEM, payload, "websites", schema, web=True, limit=12000)
     rows = answer.get("firmen") or []
-    out = {}
+    out = dict.fromkeys(names, "") if rows else {}  # in der Antwort ausgelassen = nicht gefunden, sonst morgen wieder gefragt
     for z in rows:
         if n := ids.get(z.get("id")):
             d = clean_domain(str(z.get("domain") or ""))
@@ -434,8 +443,7 @@ def page(request: Request, s: Session = Depends(get_session)):
                  source={"ki": "KI", "hand": "von Hand"}.get(src.get(g["key"], ""), "bekannt" if d else ""))
         g["next"] = g["ask"] and g["key"] not in mapped and not d
         if not d and not g["next"]:
-            g["error"] = "KI fand keine Website" if g["key"] in mapped else "nicht an die KI gegeben, steht nur im Verwendungszweck" if g["firm"] \
-                else "nicht an die KI gegeben, könnte eine Person oder vertraulich sein"
+            g["error"] = "KI fand keine Website" if g["key"] in mapped else g.get("why", "")
     return _page(request, "logos.html", st=get_settings(s), has_key=ai.available(s, "symbole"), ai_max=ai_max(get_settings(s)), running=_lock.locked(),
                  done=[g for g in rows if g["url"]], open=[g for g in rows if not g["url"]], ask=[g for g in rows if g["next"]])
 

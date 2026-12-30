@@ -407,7 +407,7 @@ Grundlage ist der Kontoauszug des Hauptkontos (CAMT/CSV). Derselbe Upload füllt
   pro Tag und „frei nach Budgets“.
 - **Firmensymbole** (Einstellungen → Firmensymbole): bekannte Firmen erkennt die App selbst und lädt das Symbol einmal von der
   Website der Firma in die eigene Datenbank. Auf Wunsch findet die KI per Websuche die Website neuer Firmen, dafür gehen nur
-  Firmennamen raus. Alternativ Website eintragen oder Bild hochladen.
+  die Namen der Empfänger raus (auch Privatpersonen, aber keine Bewohner, Praxen und Kanzleien). Alternativ Website eintragen oder Bild hochladen.
 - **KI-Zugänge** (Einstellungen → KI-Zugänge): mehrere Schlüssel für OpenAI und Google Gemini, je Zugang wählbar für Finanzprüfung,
   Kategorien und Firmensymbole. Fällt einer aus, übernimmt der nächste. Der Token-Verbrauch wird je Zugang und Zweck protokolliert.
 - **Ladeanzeige:** Balken und Hinweis bei Seitenwechsel und Absenden (nicht bei Downloads). Firmensymbole werden ohne Neuladen gespeichert.

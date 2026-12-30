@@ -108,13 +108,13 @@ def test_tick_loads_new_merchants_and_shows_them(client, monkeypatch):
     assert "Mit Symbol (1)" in page and "HTTP 403" in page
 
 
-def test_ai_gets_company_names_only(client, monkeypatch):
+def test_ai_gets_recipient_names_only(client, monkeypatch):
     add("Muster Holzbau GmbH", "Erika Fremd", "Praxis Dr. Test GmbH")
     add("PayPal Europe", purpose="1048/. Geheimladen GmbH, Ihr Einkauf bei Geheimladen GmbH")
     with SessionLocal() as s:
         s.add(Party(name="Familie Musterfrau", building_id=1))
         s.commit()
-    add("Musterfrau Bau GmbH", "Musterfraubau GmbH")  # Name als Wortteil: auslassen, nicht alles abbrechen
+    add("Familie Musterfrau", "Musterfrau Bau GmbH", purpose="geheimer Zweck")  # Bewohner nicht, gleichnamige Firma schon
     monkeypatch.setattr(logos, "fetch", lambda d: (logos.to_png(png()), ""))
     access()
     sent = []
@@ -133,9 +133,10 @@ def test_ai_gets_company_names_only(client, monkeypatch):
         save_settings(s, {"fin_logo_ai": "1"})
         s.commit()
         logos.tick(s)
-        assert json.loads(sent[0]["input"][1]["content"]) == {"firmen": [{"id": "F1", "name": "Muster Holzbau GmbH"}]}
+        assert json.loads(sent[0]["input"][1]["content"]) == {"firmen": [
+            {"id": "F1", "name": "Muster Holzbau GmbH"}, {"id": "F2", "name": "Erika Fremd"}, {"id": "F3", "name": "Musterfrau Bau GmbH"}]}
         assert sent[0]["tools"] == [{"type": "web_search"}] and "tools" not in sent[1]  # Modell ohne Websuche
-        assert len(sent) == 2 and s.query(Logo).one().domain == "muster-holzbau.de" and "1 gefunden" in get_settings(s)["fin_logo_msg"]
+        assert len(sent) == 2 and [x.domain for x in s.query(Logo).order_by(Logo.id)] == ["muster-holzbau.de", "", ""] and "1 gefunden" in get_settings(s)["fin_logo_msg"]
         logos.tick(s, manual=True)
         assert len(sent) == 2  # bekannte Firmen werden nicht erneut gefragt
     assert logos.url("Muster Holzbau GmbH")
@@ -169,11 +170,11 @@ def test_names_kept_from_the_ai_say_why(client):
     assert logos.known("LBS SUED") == "lbs.de" and logos.known("SIGNAL IDUNA Gruppe") == "signal-iduna.de" and logos.known("98068 XXXL") == "xxxlutz.de"
     assert not logos.known("Max Muster") and learn.is_merchant("Beispiel Gruppe", set()) and not learn.is_merchant("Max Muster", set())
     with SessionLocal() as s:
-        s.add(AccountTxn(account_iban="DE1", booking_date=date.today(), amount=-5, name="Erna Unbekannt", purpose="x", digest="lg-why"))
+        s.add(AccountTxn(account_iban="DE1", booking_date=date.today(), amount=-5, name="Praxis Unbekannt", purpose="x", digest="lg-why"))
         s.commit()
     try:
         page = client.get("/admin/finanzen/symbole").text
-        assert 'data-row="ERNA UNBEKANNT"' in page and "könnte eine Person oder vertraulich sein" in page and "data-inplace" in page
+        assert 'data-row="PRAXIS UNBEKANNT"' in page and "Praxis oder Kanzlei" in page and "data-inplace" in page
     finally:
         with SessionLocal() as s:
             s.query(AccountTxn).filter(AccountTxn.digest == "lg-why").delete()
