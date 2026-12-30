@@ -24,7 +24,8 @@ Die Registrierungsnummer der Deutschen Kreditwirtschaft unten unter <a href="#ei
     {% for x in a.accounts %}
     <tr>
       <td><input type="text" name="alias_{{ x.iban }}" value="{{ x.alias or '' }}" placeholder="{{ acct_name(x.iban, x.product or 'Konto') }}" maxlength="60" style="min-width:11rem;margin:0">
-        <a href="/admin/finanzen/konto/{{ x.iban }}" style="font-size:.9rem">Umsätze →</a></td>
+        <a href="/admin/finanzen/konto/{{ x.iban }}" style="font-size:.9rem">Umsätze →</a>
+        <label class="check" style="font-size:.9rem;margin:4px 0 0;white-space:nowrap"><input type="checkbox" name="aus_{{ x.iban }}" value="1" {% if x.no_sum %}checked{% endif %}> nicht ins Guthaben rechnen</label></td>
       <td><b>{{ fmt_iban(x.iban) }}</b>{% if x.owner %}<br><span class="muted">{{ x.owner }}</span>{% endif %}</td>
       <td>{{ x.type or '–' }}{% if x.product %}<br><span class="muted">{{ x.product }}</span>{% endif %}</td>
       <td>{% for r in roles.get(x.iban, []) %}<div>{{ r }}</div>{% else %}<span class="muted">–</span>{% endfor %}</td>
@@ -33,7 +34,7 @@ Die Registrierungsnummer der Deutschen Kreditwirtschaft unten unter <a href="#ei
     </tr>
     {% endfor %}
   </table></div>
-  <button class="sec">Namen speichern</button>
+  <button class="sec">Konten speichern</button>
   </form>
   <p class="muted">Durchgestrichen = laut Bank per FinTS für dieses Konto nicht erlaubt (z. B. Überweisungen vom Sparkonto) – dann bleibt dort der Weg über die manuelle Überweisung mit Kennung.</p>
   {% endif %}

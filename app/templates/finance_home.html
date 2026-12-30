@@ -19,15 +19,18 @@ Umsätzen – oder einen <a href="/admin/finanzen/einstellungen#import">Kontoaus
         <div><span class="muted">Netto</span><strong>{{ net|eur }}</strong></div>{% endif %}
         <div class="f-actions"><a class="btn" href="/admin/finanzen/zahlung#ueberweisung">{{ icon('out', 18) }}Überweisen</a><a class="btn sec" href="/admin/finanzen/zahlung#uebertrag">{{ icon('swap', 18) }}Umbuchen</a></div>
       </div>
-      {% for g in grouped %}
-      <h2>{{ g.title }}{% if g['items']|length > 1 and g.sum is not none %}<span>{{ g.sum|eur }}</span>{% endif %}</h2>
-      {% for a in g['items'] %}
+      {% macro account(a, key) %}
       <a class="f-acct" href="/admin/finanzen/konto/{{ a.iban }}">
-        <span class="tx-ic">{{ icon({'konten': 'bank', 'sparen': 'save', 'kredite': 'house'}[g.key], 18) }}</span>
+        <span class="tx-ic">{{ icon({'konten': 'bank', 'sparen': 'save', 'kredite': 'house'}[key], 18) }}</span>
         <span class="tx-main"><b>{{ a.name }}</b><span class="tx-sub"><span class="f-long">{{ fmt_iban(a.iban) }}</span><span class="f-short">…{{ fmt_iban(a.iban)[-7:] }}</span>{% if a.owner %}<span class="tx-purpose">{{ a.owner }}</span>{% endif %}</span></span>
         <span class="f-bal">{% if a.balance is defined %}<b>{{ a.balance|eur }}</b>{% if a.pending_count %}<span class="muted">verfügbar {{ (a.balance + (a.pending or 0))|eur }}</span>{% endif %}{% else %}<span class="muted">kein Saldo</span>{% endif %}</span>
       </a>
-      {% endfor %}{% endfor %}
+      {% endmacro %}
+      {% for g in grouped %}
+      <h2>{{ g.title }}{% if g['items']|length > 1 and g.sum is not none %}<span>{{ g.sum|eur }}</span>{% endif %}</h2>
+      {% for a in g['items'] %}{{ account(a, g.key) }}{% endfor %}{% endfor %}
+      {% if left_out %}<details class="f-left"><summary class="muted">Nicht im Guthaben ({{ left_out|length }})</summary>
+      {% for a in left_out %}{{ account(a, 'konten') }}{% endfor %}{% if not request.state.auth_enabled or (request.state.user and request.state.user.is_super) %}<p class="muted"><a href="/admin/bank">Auswahl ändern</a></p>{% endif %}</details>{% endif %}
     </div>
 
     <div class="card f-latest">

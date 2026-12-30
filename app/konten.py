@@ -569,11 +569,12 @@ async def save_names(request: Request, aid: int, s: Session = Depends(get_sessio
     for x in acc.accounts or []:
         x = dict(x)
         x["alias"] = " ".join(str(form.get(f"alias_{x['iban']}", x.get("alias", ""))).split())[:60]
+        x["no_sum"] = bool(form.get(f"aus_{x['iban']}"))  # zählt nicht zum Guthaben
         accounts.append(x)
     acc.accounts = accounts
     s.commit()
     invalidate()
-    return _redirect(f"/admin/bank#bank-{aid}", "Kontonamen gespeichert")
+    return _redirect(f"/admin/bank#bank-{aid}", "Konten gespeichert")
 
 
 # --------------------------------------------------------------------------- Online-Banking: Übersicht, Zahlungsverkehr
@@ -661,7 +662,9 @@ def summary(s: Session) -> dict:
     """Guthaben, Kredite, Spielraum und Rücklagen für die Übersichten."""
     from . import banking, finance, reserves
 
-    accs = accounts_list(s)
+    accs, left_out = [], []
+    for a in accounts_list(s):  # vom Guthaben ausgeschlossene Konten zählen in keiner Summe mit
+        (left_out if a.get("no_sum") else accs).append(a)
     grouped = []
     for key, title in GROUPS:
         items = [a for a in accs if group(a) == key]
@@ -681,7 +684,7 @@ def summary(s: Session) -> dict:
         res.append({"bld": b, "total": total, "bank": b.bank_reserve_balance, "lines": len(reserves.open_lines(s, b)),
                     "negative": [r for r in rows if r["total"] < -0.005 and not r["ref"].startswith("kr:")],
                     "diff": round(b.bank_reserve_balance - total, 2) if b.bank_reserve_balance is not None else None})
-    return {"grouped": grouped, "assets": assets, "loans": loans, "d": d, "res": res, "exports": banking.open_exports(s)}
+    return {"grouped": grouped, "left_out": left_out, "assets": assets, "loans": loans, "d": d, "res": res, "exports": banking.open_exports(s)}
 
 
 @router.get("/admin/finanzen", response_class=HTMLResponse)
@@ -691,7 +694,7 @@ def home(request: Request, s: Session = Depends(get_session)):
     x = summary(s)
     grouped, assets, loans, d, res, exports = (x[k] for k in ("grouped", "assets", "loans", "d", "res", "exports"))
     latest = txn_rows(s, "", date.today() - timedelta(days=45), None, matcher=d["matcher"])
-    return _page(request, "finance_home.html", grouped=grouped, assets=assets, loans=loans, net=round(assets + loans, 2),
+    return _page(request, "finance_home.html", grouped=grouped, left_out=x["left_out"], assets=assets, loans=loans, net=round(assets + loans, 2),
                  groups=first_lines(by_day(latest), 8), d=d, res=res, todos=todos(s, d, res, exports), fmt_iban=sepa.format_iban,
                  budgets=sorted([b for b in d["budgets"] if b["cat"].budget], key=lambda b: -(b["used"] / b["cat"].budget))[:5],
                  cats=d["matcher"].cats, here="/admin/finanzen", bank_refresh=banking.refresh_info(s),

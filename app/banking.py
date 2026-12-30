@@ -740,7 +740,7 @@ def _process_connect(s: Session, acc: BankAccess, job: Job) -> str:
         entry = {"iban": iban, "bic": a.bic, "accountnumber": a.accountnumber, "subaccount": a.subaccount,
                  "blz": a.blz, "owner": u.get("owner", ""), "product": u.get("product", ""),
                  "type": u.get("type", ""), "ops": u.get("ops", [])}
-        for k in ("balance", "balance_date", "alias", "pending", "pending_count"):
+        for k in ("balance", "balance_date", "alias", "no_sum", "pending", "pending_count"):
             if k in old.get(iban, {}):
                 entry[k] = old[iban][k]
         out.append(entry)

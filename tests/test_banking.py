@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from fints.client import NeedTANResponse, NeedVOPResponse, ResponseStatus
 from fints.models import SEPAAccount
 
-from app import banking, sepa
+from app import banking, konten, sepa
 from app.db import BankAccess, Building, FinTxn, SepaExport, SessionLocal
 from app.main import app
 from tests.test_reserves import camt
@@ -496,7 +496,7 @@ def test_account_names_and_account_view():
                                        "other": "DE44500105175407324931"}])
         r = c.post(f"/admin/bank/access/{aid}/names", data={f"alias_{GIRO}": "Girokonto Familie",
                                                               f"alias_{SPAR}": "Aktivsparen Rücklagen"})
-        assert "Kontonamen gespeichert" in r.text and 'value="Girokonto Familie"' in r.text
+        assert "Konten gespeichert" in r.text and 'value="Girokonto Familie"' in r.text
         c.post("/admin/bank/refresh", data={})
         page = c.get(f"/admin/finanzen/konto/{SPAR}").text
         assert "Aktivsparen Rücklagen" in page and "<b>Girokonto Familie</b>" in page  # Gegenseite = eigenes Konto mit Namen
@@ -505,6 +505,21 @@ def test_account_names_and_account_view():
         assert "Girokonto Familie" in fin and f"/admin/finanzen/konto/{SPAR}" in fin
         # Suche
         assert "SPAREN NOVEMBER" not in c.get(f"/admin/finanzen/konto/{SPAR}?q=KONTOFUEHRUNG").text
-        # Namen bleiben beim erneuten Verbinden erhalten
+        # Konto vom Guthaben ausschließen, bleibt wie der Name beim erneuten Verbinden erhalten
+        with SessionLocal() as s:
+            acc = s.get(BankAccess, aid)
+            acc.accounts = [{**x, "balance": 100.0 if x["iban"] == GIRO else 5000.0} for x in acc.accounts]
+            s.commit()
+            konten.invalidate()
+            full = konten.summary(s)["assets"]
+        names = {f"alias_{GIRO}": "Girokonto Familie", f"alias_{SPAR}": "Aktivsparen Rücklagen"}
+        c.post(f"/admin/bank/access/{aid}/names", data={**names, f"aus_{SPAR}": "1"})
+        with SessionLocal() as s:
+            x = konten.summary(s)
+            assert x["assets"] == full - 5000 and [a["iban"] for a in x["left_out"]] == [SPAR]
+            assert all(a["iban"] != SPAR for g in x["grouped"] for a in g["items"])
+        assert "Nicht im Guthaben (1)" in c.get("/admin/finanzen").text and SPAR in c.get("/admin/finanzen/umsaetze").text
         c.post(f"/admin/bank/access/{aid}/connect", data={})
+        with SessionLocal() as s:
+            assert [a["iban"] for a in konten.summary(s)["left_out"]] == [SPAR]
         assert 'value="Aktivsparen Rücklagen"' in c.get("/admin/bank").text

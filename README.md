@@ -410,6 +410,7 @@ Grundlage ist der Kontoauszug des Hauptkontos (CAMT/CSV). Derselbe Upload füllt
   die Namen der Empfänger raus (auch Privatpersonen, aber keine Bewohner, Praxen und Kanzleien). Alternativ Website eintragen oder Bild hochladen.
 - **KI-Zugänge** (Einstellungen → KI-Zugänge): mehrere Schlüssel für OpenAI und Google Gemini, je Zugang wählbar für Finanzprüfung,
   Kategorien und Firmensymbole. Fällt einer aus, übernimmt der nächste. Der Token-Verbrauch wird je Zugang und Zweck protokolliert.
+- **Konten ausschließen** (Einstellungen → Bankzugang & Konten): „nicht ins Guthaben rechnen“ nimmt ein Konto aus Guthaben und Netto; es steht in der Übersicht eingeklappt.
 - **Monatsübersicht:** Im laufenden Monat stehen geplante Einnahmen mit Datum in der Liste, die Kacheln nennen die noch geplanten Beträge.
 - **Jeden Monat erwarten:** Regelmäßige Zahlungen erkennt die Vorschau selbst (3 der letzten 4 Monate). Fehlt eine, lässt sie sich am Umsatz markieren.
 - **Ladeanzeige:** Balken und Hinweis bei Seitenwechsel und Absenden (nicht bei Downloads). Firmensymbole werden ohne Neuladen gespeichert.
