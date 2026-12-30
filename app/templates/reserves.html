@@ -96,15 +96,16 @@ z. B. „Trinkwasser“ oder „IPTV“ das Häkchen <b>„Rücklage bilden“</
     {% for g in pot_groups %}
     <tr class="grp"><td>{{ g.title }}</td><td class="r">{{ g.sum|eur }}</td><td class="r">{{ g.rate|eur if g.rate else '' }}</td><td colspan="3"></td></tr>
     {% for x in g.rows %}{% set p = x.plan.plan if x.plan else none %}
+    {% set cost = {'fc:': 'fixed', 'al:': 'alloc'}.get(x.ref[:3]) %}{% set rate_from = 'laut Abrechnung ' ~ billed[x.ref][1] if x.ref in billed and billed[x.ref][1] else 'noch nicht abgerechnet' %}{% set edit = '/admin/costs/%s/%s?von=ruecklagen#rechnung'|format(cost, x.ref[3:]) if cost else '' %}
     <tr{% if p and not p.active %} class="muted"{% endif %}>
-      <td>{% if p %}<a class="f-potname" href="?building={{ bld.id }}&amp;plan={{ p.id }}#feste">{{ x.name }}</a>{% else %}{{ x.name }}{% endif %}{% if p and p.funding == 'manuell' %} <span class="badge">geschützt</span>{% elif p and p.funding == 'dauerauftrag' %} <span class="badge">Dauerauftrag</span>{% endif %}{% if p and not p.active %} <span class="badge">inaktiv</span>{% endif %}
-        {% if x.plan and x.plan.soll %}<span class="f-short muted">{{ x.plan.soll|eur }} im Monat</span>{% endif %}
+      <td>{% if p %}<a class="f-potname" href="?building={{ bld.id }}&amp;plan={{ p.id }}#feste">{{ x.name }}</a>{% elif cost %}<a class="f-potname" href="{{ edit }}">{{ x.name }}</a>{% else %}{{ x.name }}{% endif %}{% if p and p.funding == 'manuell' %} <span class="badge">geschützt</span>{% elif p and p.funding == 'dauerauftrag' %} <span class="badge">Dauerauftrag</span>{% endif %}{% if p and not p.active %} <span class="badge">inaktiv</span>{% endif %}
+        {% if x.plan and x.plan.soll %}<span class="f-short muted">{{ x.plan.soll|eur }} im Monat</span>{% elif x.ref in billed %}<span class="f-short muted">{{ billed[x.ref][0]|eur }} {{ rate_from }}</span>{% endif %}
         {% if x.plan and x.plan.hint %}<br><span class="hint" style="color:var(--warn)">{{ x.plan.hint }}</span>{% endif %}</td>
       <td class="r"><b class="{{ 'neg' if x.total < -0.004 }}">{{ x.total|eur }}</b>{% if x.planned_in or x.planned_out %}<br><span class="muted">vorgemerkt {% if x.planned_in %}+{{ x.planned_in|eur }}{% endif %} {% if x.planned_out %}{{ x.planned_out|eur }}{% endif %}</span>{% endif %}{% if x.transit %}<br><span class="muted">unterwegs {{ '+' if x.transit > 0 }}{{ x.transit|eur }}</span>{% endif %}</td>
-      <td class="r">{% if x.plan and x.plan.soll %}{{ x.plan.soll|eur }}{% elif not p and x.ref[:3] != 'kr:' %}<span class="muted">laut Abrechnung</span>{% endif %}</td>
-      <td>{{ p.due_note if p else '' }}</td>
+      <td class="r">{% if x.plan and x.plan.soll %}{{ x.plan.soll|eur }}{% elif not p and x.ref[:3] != 'kr:' %}<span class="muted">{% if x.ref in billed %}{{ billed[x.ref][0]|eur }}<br>{% endif %}{{ rate_from }}</span>{% endif %}</td>
+      <td>{{ p.due_note if p else '' }}{% if x.ref in no_payee %}<span class="muted">„Rechnung kommt von“ fehlt</span>{% endif %}</td>
       <td class="r">{{ x.plan.out12|eur if x.plan and x.plan.out12 else '' }}</td>
-      <td class="r">{% if p %}<a href="?building={{ bld.id }}&amp;plan={{ p.id }}#feste">Bearbeiten</a>{% endif %}</td>
+      <td class="r">{% if p %}<a href="?building={{ bld.id }}&amp;plan={{ p.id }}#feste">Bearbeiten</a>{% elif cost %}<a href="{{ edit }}">Bearbeiten</a>{% endif %}</td>
     </tr>{% endfor %}{% else %}<tr><td colspan="6" class="muted">Noch keine Töpfe.</td></tr>{% endfor %}
   </table>
 </div>

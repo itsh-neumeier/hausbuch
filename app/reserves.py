@@ -347,6 +347,32 @@ def loan_check(s: Session, bld: Building, amount: float, months: int, exclude_id
             "running": len(loans), "long": months > LOAN_WARN_MONTHS}
 
 
+def _share(party: dict, ref: str, name: str) -> float:
+    """Anteil einer Partei an einer Position laut Abrechnung."""
+    return sum(float(l.get("amount") or 0) for l in party.get("lines", [])
+               if l.get("ref") == ref or (not l.get("ref") and l.get("group") in ("fix", "umlage") and l.get("label") == name))
+
+
+def billing_rates(s: Session, building: Building) -> dict[str, tuple[float, str]]:
+    """Je Position (Betrag, „MM/JJJJ“) aus dem jüngsten Monat, in dem sie abgerechnet wurde; ohne Abrechnung der
+    hinterlegte Betrag und kein Monat. Zählt wie die Zuführung: mit Eigentümeranteil nur, wenn er zurückgelegt wird."""
+    pos = {k: v for k, v in positions(s, building).items() if k[:3] in ("fc:", "al:")}
+    out: dict[str, tuple[float, str]] = {}
+    months: dict[date, list] = {}
+    for b in s.query(Billing).filter(Billing.status == "final", Billing.building_id == building.id, Billing.period_start.isnot(None)):
+        months.setdefault(b.period_start.replace(day=1), []).append(b)
+    for m in sorted(months, reverse=True):
+        for ref, p in pos.items():
+            amt = 0.0 if ref in out else round(sum(_share(rp, ref, p.name) for b in months[m] for rp in (b.result or {}).get("parties", [])
+                                                   if building.reserve_owner or not rp.get("is_owner")), 2)
+            if amt >= 0.01:
+                out[ref] = (amt, f"{m:%m/%Y}")
+    for c in _cost_q(s, FixedCost, building):
+        if (ref := f"fc:{c.id}") in pos and ref not in out and c.amount_gross:
+            out[ref] = (round(c.amount_gross, 2), "")
+    return out
+
+
 def billing_pending(s: Session, building: Building) -> list[Item]:
     pos = {k: v for k, v in positions(s, building).items() if not k.startswith("rp:")}  # Positionen dieses Gebäudes
     if not pos:
@@ -367,10 +393,7 @@ def billing_pending(s: Session, building: Building) -> list[Item]:
             if rp.get("is_owner") and not building.reserve_owner:
                 continue
             for ref, p in pos.items():
-                amt = sum(float(l.get("amount") or 0) for l in rp.get("lines", [])
-                          if l.get("ref") == ref or (not l.get("ref") and l.get("group") in ("fix", "umlage")
-                                                     and l.get("label") == p.name))
-                amt = round(amt - booked.get((b.id, rp["id"], ref), 0.0), 2)
+                amt = round(_share(rp, ref, p.name) - booked.get((b.id, rp["id"], ref), 0.0), 2)
                 if amt >= 0.01:
                     items.append(Item(f"{b.id}:{rp['id']}:{ref}", b, rp, p, amt, purpose(b, rp, p, amt, building),
                                       month=b.period_start, period_text=f"{b.period_start:%m/%Y}"))
@@ -516,6 +539,12 @@ def plan_stats(s: Session, building: Building, bal: list[dict]) -> list[dict]:
     return rows
 
 
+def no_payee(s: Session, bld: Building) -> set[str]:
+    """Fixkosten/Umlagen mit Rücklage, bei denen „Rechnung kommt von“ fehlt: ihre Rechnungen erkennt die App nicht."""
+    return {f"{k}:{c.id}" for k, model in (("fc", FixedCost), ("al", Allocation))
+            for c in _cost_q(s, model, bld).filter(model.reserve.is_(True)) if not (c.payee_rules or "").strip()}
+
+
 def pot_groups(bal: list[dict], plan_rows: list[dict]) -> list[dict]:
     """Töpfe für die Übersicht nach Bereich („Immobilie · Grundsteuer“ → Immobilie) mit Zwischensummen."""
     by_ref = {f"rp:{r['plan'].id}": r for r in plan_rows}
@@ -526,12 +555,12 @@ def pot_groups(bal: list[dict], plan_rows: list[dict]) -> list[dict]:
     for r in rows:
         area, sep, name = r["name"].partition(" · ")
         if not sep:
-            area, name = ("Aus Abrechnungen" if r["plan"] is None else "Weitere"), r["name"]
+            area, name = ("Immobilie aus Abrechnungen" if r["plan"] is None else "Weitere"), r["name"]
         groups.setdefault(area, []).append({**r, "name": name})
     out = [{"title": k, "rows": sorted(v, key=lambda r: r["name"].lower()), "sum": round(sum(r["total"] for r in v), 2),
             "rate": round(sum(r["plan"]["soll"] for r in v if r["plan"] and r["plan"]["plan"].active), 2)}
            for k, v in groups.items()]
-    return sorted(out, key=lambda g: (g["title"] in ("Aus Abrechnungen", "Selbstkredit"), g["title"]))
+    return sorted(out, key=lambda g: (g["title"] == "Selbstkredit", g["title"]))
 
 
 def default_exec_date(items: list[Item]) -> date:
@@ -659,7 +688,7 @@ def reserves_page(request: Request, building: int = 0, dl: int = 0, plan: int = 
                  if not r["probable"]), 2), next_month=_add_months(date.today().replace(day=1), 1).strftime("%Y-%m"),
                  open_ids=open_ids, pkg=pkg, moving=moving, moving_by={t["ex"].id: t for t in moving},
                  moving_ids={i for t in moving for i in t["ids"]}, pick=PICK, surescore=SURE, detected=detect_standing_orders(s, bld),
-                 plan_rows=stats, pot_groups=pot_groups(bal, stats), pots_total=pots_total, free=free, lines=lines, cands=cands, sure=sure, missing=missing,
+                 plan_rows=stats, pot_groups=pot_groups(bal, stats), no_payee=no_payee(s, bld), billed=billing_rates(s, bld), pots_total=pots_total, free=free, lines=lines, cands=cands, sure=sure, missing=missing,
                  matched_lines=matched_lines, entry_refs=entry_refs, edit_plan=edit_plan, bld=bld, buildings=scope.filter_query(s.query(Building), Building.id)
                  .order_by(Building.sort, Building.id).all(), items=items, total=round(sum(i.amount for i in items), 2),
                  positions=positions(s, bld), names=names, plans=plans(s, bld), intervals=INTERVALS, balances=bal, entries=entries, exports=exports,

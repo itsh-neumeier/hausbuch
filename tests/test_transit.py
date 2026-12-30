@@ -85,3 +85,59 @@ def test_orders_count_only_after_arrival(monkeypatch):
         assert "als angekommen bestätigt" in r.text and "nicht auf dem Rücklagenkonto angekommen" not in r.text
         with SessionLocal() as s:
             assert sum(r["total"] for r in reserves.balances(s, s.get(Building, bid))) == 40
+
+
+def test_pots_from_billings_can_be_edited():
+    from app.db import Allocation, FixedCost
+    from app.render import fmt_eur
+
+    assert fmt_eur(-0.0) == fmt_eur(0) and fmt_eur(-0.001) == fmt_eur(0)
+    with TestClient(app) as c:
+        with SessionLocal() as s:
+            b = s.query(Building).first()
+            bid, b.account_iban, b.reserve_iban = b.id, GIRO, RESERVE
+            f = FixedCost(building_id=bid, name="Abfall", amount_gross=10, party_ids=[], active=True, reserve=True)
+            a = Allocation(building_id=bid, name="Trinkwasser", source_type="amount", default_amount=5, key_type="percent", key={}, active=True,
+                           reserve=True, payee_rules="WASSERWERK")
+            s.add_all([f, a])
+            s.commit()
+            fid, aid = f.id, a.id
+        page = c.get(f"/admin/reserves?building={bid}").text
+        rows = [{"ref": r, "name": n, "total": 0} for r, n in (("rp:1", "Privat · Urlaub"), ("fc:1", "Abfall"), ("rp:2", "Immobilie · Versicherung"),
+                                                               ("rp:3", "Haushalt · Futter"), ("kr:1", "Selbstkredit · Rad"))]
+        assert [g["title"] for g in reserves.pot_groups(rows, [])] == ["Haushalt", "Immobilie", "Immobilie aus Abrechnungen", "Privat", "Selbstkredit"]
+        edit = f"/admin/costs/fixed/{fid}?von=ruecklagen"
+        assert edit in page and f"/admin/costs/alloc/{aid}?von=ruecklagen" in page and page.count("„Rechnung kommt von“ fehlt") == 1
+        assert 'id="rechnung"' in c.get(edit).text
+        r = c.post(edit, data={"building_id": bid, "name": "Abfall", "amount_gross": "10", "reserve": "1", "active": "1",
+                               "payee_rules": "ZWECKVERBAND"}, follow_redirects=False)
+        assert r.headers["location"].startswith(f"/admin/reserves?building={bid}") and r.headers["location"].endswith("#toepfe")
+        assert "„Rechnung kommt von“ fehlt" not in c.get(f"/admin/reserves?building={bid}").text
+
+
+def test_rate_of_billing_pots_comes_from_last_billing():
+    from app.db import Billing, FixedCost
+
+    party = lambda pid, own, **amounts: {"id": pid, "name": "P", "is_owner": own, "lines": [{"ref": k.replace("_", ":"), "amount": v} for k, v in amounts.items()]}  # noqa: E731
+    with TestClient(app) as c:
+        with SessionLocal() as s:
+            b = s.query(Building).first()
+            bid, b.account_iban, b.reserve_iban, b.reserve_owner = b.id, GIRO, RESERVE, True
+            ids = []
+            for n, amount in (("Abfall", 20), ("Kaminkehrer", 10)):
+                f = FixedCost(building_id=bid, name=n, amount_gross=amount, party_ids=[], active=True, reserve=True)
+                s.add(f)
+                s.flush()
+                ids.append(f.id)
+            abfall = f"fc_{ids[0]}"
+            for m, own, tenant, status in ((9, 8, 8, "final"), (11, 9.29, 9.29, "final"), (12, 50, 50, "draft")):
+                s.add(Billing(building_id=bid, status=status, period_start=date(2026, m, 1), period_end=date(2026, m, 28), title="T",
+                              result={"parties": [party(1, False, **{abfall: tenant}), party(2, True, **{abfall: own})]}))
+            s.commit()
+            assert reserves.billing_rates(s, b) == {f"fc:{ids[0]}": (18.58, "11/2026"), f"fc:{ids[1]}": (10.0, "")}
+        page = c.get(f"/admin/reserves?building={bid}").text
+        assert "18,58 €<br>laut Abrechnung 11/2026" in page and "10,00 €<br>noch nicht abgerechnet" in page
+        with SessionLocal() as s:
+            b = s.get(Building, bid)
+            b.reserve_owner = False  # nur der Mieteranteil wird zurückgelegt
+            assert reserves.billing_rates(s, b)[f"fc:{ids[0]}"] == (9.29, "11/2026")

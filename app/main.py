@@ -877,6 +877,13 @@ def _cost_building(s: Session, obj, form_value=None) -> Optional[int]:
     return _pick_building(s, form_value if form_value is not None else obj.building_id)
 
 
+def _after_cost(request: Request, c) -> str:
+    """Nach dem Speichern dorthin zurück, wo „Bearbeiten“ geklickt wurde (Töpfe oder Fixkosten & Umlagen)."""
+    if request.query_params.get("von") == "ruecklagen":
+        return f"/admin/reserves?building={c.building_id or ''}#toepfe"
+    return f"/admin/costs?building={c.building_id or ''}"
+
+
 @app.get("/admin/costs/fixed/{cid}", response_class=HTMLResponse)
 def fixed_edit(request: Request, cid: int, building: int = 0, s: Session = Depends(get_session)):
     c = FixedCost(name="", amount_gross=0.0, party_ids=[], active=True) if cid == 0 else s.get(FixedCost, cid)
@@ -912,7 +919,7 @@ async def fixed_save(request: Request, cid: int, s: Session = Depends(get_sessio
     if cid == 0:
         s.add(c)
     s.commit()
-    return redirect(f"/admin/costs?building={c.building_id or ''}", "Gespeichert")
+    return redirect(_after_cost(request, c), "Gespeichert")
 
 
 @app.get("/admin/costs/alloc/{aid}", response_class=HTMLResponse)
@@ -970,7 +977,7 @@ async def alloc_save(request: Request, aid: int, s: Session = Depends(get_sessio
     if aid == 0:
         s.add(a)
     s.commit()
-    return redirect(f"/admin/costs?building={a.building_id or ''}", "Gespeichert")
+    return redirect(_after_cost(request, a), "Gespeichert")
 
 
 # --------------------------------------------------------------------------- Abrechnungen

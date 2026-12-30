@@ -40,7 +40,7 @@ def fmt_num(v, digits: int = 2) -> str:
 
 
 def fmt_eur(v) -> str:
-    return "" if v is None else f"{fmt_num(v, 2)} €"
+    return "" if v is None else f"{fmt_num(0 if abs(float(v)) < 0.005 else v, 2)} €"  # nie „-0,00 €“
 
 
 def fmt_date(d) -> str:

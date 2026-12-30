@@ -311,7 +311,8 @@ ordnet die Umsätze per Stichwort zu) oder als **SEPA-Datei** aus der App. „Da
 regelmäßigen Gutschriften im Kontoauszug die Töpfe an. Je Topf zeigt die Übersicht Soll (Jahresbetrag / 12),
 den aktuellen Dauerauftrag, das Ist der letzten 12 Monate, die Ausgaben und den Stand; weicht der Dauerauftrag vom
 Soll ab, steht ein Hinweis dabei. Die **Kontostände** von Haupt- und Rücklagenkonto kommen aus dem CAMT-Auszug;
-„frei / nicht zugeordnet“ ist der Kontostand minus die Summe der Töpfe.
+„frei / nicht zugeordnet“ ist der Kontostand minus die Summe der Töpfe. Töpfe aus Abrechnungen
+(Fixkosten/Umlagen mit Rücklage) stehen direkt unter „Immobilie“, mit dem Betrag der letzten Abrechnung und „Bearbeiten“.
 
 **Monatlicher Sammelauftrag statt Daueraufträgen:** „Umstellen“ stellt alle Dauerauftrags-Töpfe ab einem Monat
 auf SEPA-Dateien um. Danach entstehen jeden Monat zwei Sammelaufträge:
