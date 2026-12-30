@@ -76,3 +76,52 @@ def test_offset_counts_in_budget_and_month():
         with SessionLocal() as s:
             assert s.query(FinOffset).count() == 1
         assert c.get("/admin/finanzen/gegenrechnen/999999").status_code == 404
+
+
+def test_transfer_from_own_account_covers_expense():
+    """Küchengeräte aus der Rücklage bezahlt: Umbuchung aufs Hauptkonto deckt die Ausgabe."""
+    with TestClient(app) as c:
+        with SessionLocal() as s:
+            for m in (FinTxn, AccountTxn, FinOffset):
+                s.query(m).delete()
+            b = s.query(Building).first()
+            b.account_iban, b.reserve_iban = GIRO, RESERVE
+            save_settings(s, {"fin_cycle": "gehalt", "fin_day": "25", "fin_iban": GIRO})
+            finance.seed(s)
+            shop = s.query(FinCategory).filter(FinCategory.name == "Online-Shopping").one()
+            shop.budget, sid = 250, shop.id
+            ids = {}
+            for key, d, amount, name, iban, pend in (
+                    ("buy", date(2026, 12, 10), -900, "Amazon", "", False), ("loan", date(2026, 12, 30), 1000, "Timo Muster", RESERVE, False),
+                    ("save", date(2026, 12, 12), -200, "Timo Muster", RESERVE, False), ("soon", date(2026, 12, 30), 77, "Timo Muster", RESERVE, True)):
+                f = FinTxn(account_iban=GIRO, booking_date=d, amount=amount, name=name, iban=iban, purpose=key, digest=f"u{key}", pending=pend)
+                s.add_all([f, AccountTxn(account_iban=GIRO, booking_date=d, amount=amount, name=name, iban=iban, purpose=key, digest=f.digest, pending=pend)])
+                if iban:  # andere Seite der Umbuchung
+                    s.add(AccountTxn(account_iban=RESERVE, booking_date=d, amount=-amount, name=name, iban=GIRO, purpose=key, digest=f"r{key}", pending=pend))
+                s.flush()
+                ids[key] = f.id
+            s.commit()
+        url = "/admin/finanzen/gegenrechnen/"
+        page = c.get(f"{url}{ids['buy']}").text
+        assert page.count('name="pick"') == 1 and f'value="{ids["loan"]}"' in page and "Umbuchung</span>" in page
+        assert "Noch vorgemerkt" in page and "77,00" in page
+        page = c.get(f"{url}{ids['loan']}").text  # Umbuchung in die Rücklage ist keine Ausgabe
+        assert page.count('name="pick"') == 1 and f'value="{ids["buy"]}"' in page
+        assert "zählen nicht als Ausgabe" in c.post(f"{url}{ids['loan']}", data={"pick": str(ids["save"]), f"betrag_{ids['save']}": "200"}).text
+        # in „Alle Konten“ steht nur der Abgang vom Rücklagenkonto, gegenrechnen geht trotzdem
+        html = c.get("/admin/finanzen/umsaetze?tage=0").text
+        assert f"{url}{ids['loan']}?" in html and f"{url}{ids['save']}?" not in html and f"{url}{ids['soon']}?" not in html
+        c.post(f"{url}{ids['loan']}", data={"pick": str(ids["buy"]), f"betrag_{ids['buy']}": "900"})
+        with SessionLocal() as s:
+            m = finance.month_report(s, "", date(2026, 12, 20))  # Kauf im Finanzmonat davor
+            assert next(x for x in m["rows"] if x["cat"] and x["cat"].id == sid)["used"] == 0
+            assert m["sum"]["ein"] == 0 and m["sum"]["um"] == -200
+            m = finance.month_report(s, "", date(2026, 12, 31))
+            assert m["sum"]["ein"] == 0 and m["sum"]["um"] == 177  # 100 nicht verteilt + 77 vorgemerkt
+            rows = {(r["iban"], r["t"].purpose): r for r in konten.txn_rows(s)}
+            r = rows[(RESERVE, "loan")]
+            assert r["off"] == 900 and not r["done"] and [x["t"].purpose for x in r["links"]] == ["buy"]
+            assert rows[(GIRO, "buy")]["done"] and rows[(GIRO, "buy")]["links"][0]["own"]
+            t = konten.sums(list(rows.values()), False)
+            assert t["n"] == 4 and t["aus"] == -900 and t["off_aus"] == 900 and t["off_ein"] == 0
+        assert "Umbuchung von" in c.get("/admin/finanzen/umsaetze?tage=0").text

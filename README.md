@@ -375,7 +375,8 @@ Aufbau wie im Online-Banking, am Desktop mit Reitern, am Handy mit fester Leiste
 - **PayPal, Klarna & Co.:** Maßgeblich ist der Händler aus dem Verwendungszweck („Ihr Einkauf bei Spotify AB“), erst danach
   der Zahlungsdienst. „Künftig immer“ merkt sich deshalb den Händler, nicht PayPal.
 - **Gegenrechnen** (Umsatz aufklappen → Gegenrechnen): Zahlt jemand eine Auslage zurück, lässt sich der Eingang auf eine
-  oder mehrere Ausgaben verteilen, auch in Teilbeträgen; ebenso umgekehrt von der Ausgabe aus. Der verrechnete Betrag
+  oder mehrere Ausgaben verteilen, auch in Teilbeträgen; ebenso umgekehrt von der Ausgabe aus. Auch eine
+  Umbuchung vom eigenen Konto (Rücklage, Selbstkredit) kann eine Ausgabe decken. Der verrechnete Betrag
   zählt nicht in Limits, Budget und Monatsübersicht. Kontostand und Umsätze bleiben, wie sie sind.
 - **Budget** und **Prüfung** (Kassenprüfung).
 - **Finanzmonat:** von Gehalt zu Gehalt, Gehaltstag in den Einstellungen (Standard 25). Kommt das Gehalt wegen

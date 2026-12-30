@@ -9,31 +9,32 @@
 <input type="hidden" name="back" value="{{ back }}">
 <div class="f-dash">
   <section class="f-main"><div class="card">
-    <h2>{{ 'Welche Ausgaben wurden damit erstattet?' if plus else 'Mit welchen Eingängen gegenrechnen?' }}</h2>
+    <h2>{{ ('Welche Ausgaben sind damit bezahlt?' if own else 'Welche Ausgaben wurden damit erstattet?') if plus else 'Mit welchen Eingängen gegenrechnen?' }}</h2>
     {% if t.pending %}<p class="muted">Dieser Umsatz ist erst vorgemerkt. Gegenrechnen geht, sobald die Bank ihn gebucht hat.</p>
     {% else %}
     <input type="search" id="of-q" placeholder="Name, Zweck oder Betrag suchen" aria-label="Buchungen suchen">
     <div class="of-list">
     {% for r in rows %}
-    <div class="of-row" data-free="{{ '%.2f'|format(r.free) }}" data-s="{{ (r.t.name ~ ' ' ~ r.t.purpose ~ ' ' ~ (r.t.amount|abs)|num(2) ~ ' ' ~ (r.cat.name if r.cat else ''))|lower }}">
+    <div class="of-row" data-free="{{ '%.2f'|format(r.free) }}" data-s="{{ (r.t.name ~ ' ' ~ r.t.purpose ~ ' ' ~ (r.t.amount|abs)|num(2) ~ ' ' ~ (r.cat.name if r.cat else '') ~ (' umbuchung ' ~ r.own if r.own else ''))|lower }}">
       <label class="of-pick"><input type="checkbox" name="pick" value="{{ r.t.id }}" {% if r.used %}checked{% endif %}>
-        <span class="tx-main"><b>{{ r.t|payee or 'ohne Namen' }}</b>
-          <span class="tx-sub"><span>{{ r.t.booking_date.strftime('%d.%m.%Y') if r.t.booking_date else '–' }}</span>{% if r.cat %}<span class="tx-cat"><i style="background:{{ r.cat.color }}"></i>{{ r.cat.name }}</span>{% endif %}{% if r.same %}<span class="badge">gleicher Betrag</span>{% endif %}<span class="tx-purpose">{{ r.t.purpose[:90] }}</span></span></span></label>
+        <span class="tx-main"><b>{{ r.own or r.t|payee or 'ohne Namen' }}</b>
+          <span class="tx-sub"><span>{{ r.t.booking_date.strftime('%d.%m.%Y') if r.t.booking_date else '–' }}</span>{% if r.own %}<span class="badge">Umbuchung</span>{% elif r.cat %}<span class="tx-cat"><i style="background:{{ r.cat.color }}"></i>{{ r.cat.name }}</span>{% endif %}{% if r.same %}<span class="badge">gleicher Betrag</span>{% endif %}<span class="tx-purpose">{{ r.t.purpose[:90] }}</span></span></span></label>
       <span class="of-amt"><b>{{ r.t.amount|eur }}</b>{% if r.free < r.t.amount|abs - 0.004 %}<span class="muted">noch {{ r.free|eur }} frei</span>{% endif %}</span>
       <input class="of-in" type="text" inputmode="decimal" name="betrag_{{ r.t.id }}" value="{{ r.used|num(2) if r.used else '' }}" aria-label="Betrag für {{ r.t.name or 'diese Buchung' }}" {% if not r.used %}disabled{% endif %}>
     </div>
     {% else %}<p class="muted">Keine passenden Buchungen gefunden.</p>{% endfor %}
     <p class="muted" id="of-none" hidden>Nichts gefunden.</p>
     </div>
+    {% for w in waiting %}<p class="muted">Noch vorgemerkt: {{ own_of(w) or w|payee }}, {{ w.amount|eur }}. Wählbar, sobald die Bank es gebucht hat.</p>{% endfor %}
     <p class="muted">{% if alle %}Alle Buchungen.{% else %}Buchungen {{ days }} Tage davor und danach. <a href="?alle=1&amp;back={{ back|urlencode }}">Alle anzeigen</a>{% endif %}</p>
     {% endif %}
   </div></section>
   <aside class="f-side"><div class="card f-calc f-sticky">
-    <h2>{{ 'Eingang' if plus else 'Ausgabe' }}</h2>
-    <p><b>{{ t|payee }}</b><br><span class="muted">{{ t.booking_date.strftime('%d.%m.%Y') if t.booking_date }}{% if t.purpose %} · {{ t.purpose[:120] }}{% endif %}</span></p>
+    <h2>{{ ('Umbuchung' if own else 'Eingang') if plus else 'Ausgabe' }}</h2>
+    <p><b>{{ 'von ' ~ own if own else t|payee }}</b><br><span class="muted">{{ t.booking_date.strftime('%d.%m.%Y') if t.booking_date }}{% if t.purpose %} · {{ t.purpose[:120] }}{% endif %}</span></p>
     <div class="f-kv"><span>Betrag</span><b>{{ (t.amount|abs)|eur }}</b></div>
     <div class="f-kv"><span>gegengerechnet</span><b id="of-sum"></b></div>
-    <div class="f-kv sum"><span>{{ 'zählt noch als Einnahme' if plus else 'zählt noch als Ausgabe' }}</span><b id="of-rest"></b></div>
+    <div class="f-kv sum"><span>{{ ('noch nicht verteilt' if own else 'zählt noch als Einnahme') if plus else 'zählt noch als Ausgabe' }}</span><b id="of-rest"></b></div>
     <p class="neg" id="of-err" role="status" hidden></p>
     {% if not t.pending %}<button>Speichern</button>{% endif %} <a class="btn sec" href="{{ back }}">Abbrechen</a>
   </div></aside>

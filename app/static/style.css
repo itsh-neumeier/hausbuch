@@ -352,7 +352,7 @@ html.js .panel:not(.on){display:none}
 .tx-cat i,.f-chip i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
 .tx-hint{color:var(--warn);overflow:hidden;text-overflow:ellipsis}
 .f-short{display:none}
-.tx-amt{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tx-amt{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
 .tx-amt.plus{color:var(--ok)}
 .tx-more{padding:4px 0 16px 48px}
 .tx-more dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 18px;margin:0 0 12px}

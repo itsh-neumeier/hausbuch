@@ -581,7 +581,7 @@ def month_report(s: Session, key: str = "", today: Optional[date] = None, column
     return {"iban": iban, "cur": cur, "months": months, "newer": months[i - 1] if i else None,
             "older": months[i + 1] if i + 1 < len(months) else None, "running": i == 0 and cur.end >= today,
             "rows": rows, "shown": shown, "totals": totals, "sum": totals[cur.key], "count": len(txns),
-            "income": [p for p in _payees(mine["ein"], adj) if p["sum"]], "transfers": _payees(mine["um"], adj), "big": big, "offset": offset, "matcher": matcher,
+            "income": [p for p in _payees(mine["ein"], adj) if p["sum"]], "transfers": [p for p in _payees(mine["um"], adj) if p["sum"]], "big": big, "offset": offset, "matcher": matcher,
             "over": [r for r in rows if r["rest"] is not None and r["rest"] < 0]}
 
 

@@ -200,23 +200,24 @@ def day_label(d: Optional[date], today: Optional[date] = None) -> str:
     return f"{DAYS[d.weekday()]}, {d:%d.%m.%Y}"
 
 
-def _collapse(rows: list) -> list:
-    """Alle Konten zusammen: Umbuchungen zwischen eigenen Konten nur einmal zeigen (Abgang), nicht auch den Zugang."""
+def _collapse(rows: list) -> tuple[list, dict]:
+    """Alle Konten zusammen: Umbuchungen zwischen eigenen Konten nur einmal zeigen (Abgang), nicht auch den Zugang.
+    → Zeilen, ausgeblendeter Zugang je ID des Abgangs"""
     out_side: dict[tuple, list] = defaultdict(list)
     for t in rows:
         if t.amount < 0 and t.iban:
-            out_side[(t.account_iban, sepa.normalize_iban(t.iban), round(-t.amount, 2))].append(t.booking_date)
-    keep = []
+            out_side[(t.account_iban, sepa.normalize_iban(t.iban), round(-t.amount, 2))].append(t)
+    keep, hidden = [], {}
     for t in rows:
         if t.amount > 0 and t.iban:
-            days = out_side.get((sepa.normalize_iban(t.iban), t.account_iban, round(t.amount, 2)), [])
-            hit = next((i for i, d in enumerate(days)
-                        if d is None or t.booking_date is None or abs((d - t.booking_date).days) <= 5), None)
+            outs = out_side.get((sepa.normalize_iban(t.iban), t.account_iban, round(t.amount, 2)), [])
+            hit = next((i for i, o in enumerate(outs) if o.booking_date is None
+                        or t.booking_date is None or abs((o.booking_date - t.booking_date).days) <= 5), None)
             if hit is not None:
-                days.pop(hit)
+                hidden[outs.pop(hit).id] = t
                 continue
         keep.append(t)
-    return keep
+    return keep, hidden
 
 
 def txn_rows(s: Session, iban: str = "", start: Optional[date] = None, end: Optional[date] = None, q: str = "",
@@ -233,13 +234,14 @@ def txn_rows(s: Session, iban: str = "", start: Optional[date] = None, end: Opti
     if end:
         qry = qry.filter(AccountTxn.booking_date <= end)
     rows = qry.order_by(AccountTxn.pending.desc(), AccountTxn.booking_date.desc(), AccountTxn.id.desc()).all()
+    hidden: dict = {}
     if not iban:
-        rows = _collapse(rows)
+        rows, hidden = _collapse(rows)
     nm, own = names(s), own_ibans(s)
     # Kategorien gibt es für das Konto der Finanzplanung
     fin = finance.finance_iban(s)
     by_digest, by_soft = {}, defaultdict(list)
-    if fin and any(t.account_iban == fin for t in rows):
+    if fin and any(t.account_iban == fin for t in [*rows, *hidden.values()]):
         matcher = matcher or finance.Matcher(s)
         fq = s.query(FinTxn).filter(FinTxn.account_iban == fin)
         if start:
@@ -250,21 +252,30 @@ def txn_rows(s: Session, iban: str = "", start: Optional[date] = None, end: Opti
     needle = " ".join(q.split()).lower()
     compact = needle.replace(" ", "")
     out, open_fin, adj = [], [], offsets.nets(s)
+
+    def fin_txn(t):
+        if t is None or t.account_iban != fin:
+            return None
+        f = by_digest.get(t.digest)
+        if f is None and (c := by_soft.get(soft_key(fin, t.booking_date, t.amount, t.purpose))):
+            f = c[0]
+        return f
+
     for t in rows:
         other = sepa.normalize_iban(t.iban)
         internal = other in own
-        f = None
-        if t.account_iban == fin:
-            f = by_digest.get(t.digest)
-            if f is None and (c := by_soft.get(soft_key(fin, t.booking_date, t.amount, t.purpose))):
-                f = c[0]
+        f = fin_txn(t)
+        # Umbuchung aufs Hauptkonto: der Zugang dort deckt Ausgaben, auch wenn nur der Abgang in der Liste steht
+        g = fin_txn(hidden.get(t.id)) if f is None else f
+        if internal and g is not None and g.amount < 0 and g.id not in adj:
+            g = None  # Umbuchung weg vom Hauptkonto ist keine Ausgabe
         cat = matcher.category(f) if f is not None else None
         if art == "ein" and (t.amount <= 0 or (internal and not iban)):
             continue
         if art == "aus" and (t.amount >= 0 or (internal and not iban)):
             continue
-        off = adj.get(f.id, 0.0) if f is not None else 0.0
-        done = bool(off) and not offsets.net(f, adj)  # ganz gegengerechnet → braucht keine Kategorie
+        off = adj.get(g.id, 0.0) if g is not None else 0.0
+        done = bool(off) and not offsets.net(g, adj)  # ganz gegengerechnet → braucht keine Kategorie
         if art == "offen" and (f is None or cat is not None or internal or done):
             continue
         if kat and (cat is None or cat.id != kat):
@@ -272,7 +283,7 @@ def txn_rows(s: Session, iban: str = "", start: Optional[date] = None, end: Opti
         r = {"t": t, "iban": t.account_iban, "account": nm.get(t.account_iban, "Konto"), "other_iban": other,
              "internal": internal, "title": (nm.get(other) if internal else "") or payee.label(t) or t.info or "Umsatz",
              "shop": payee.merchant(t),
-             "cat": cat, "fin": f, "sugg": None, "off": off, "done": done, "links": []}
+             "cat": cat, "fin": f, "gegen": g, "sugg": None, "off": off if g is None or g.amount * t.amount > 0 else -off, "done": done, "links": []}
         if needle:
             hay = " ".join([r["title"], t.name, t.purpose, t.info, cat.name if cat else ""]).lower()
             money = f"{abs(t.amount):.2f}".replace(".", ",")
@@ -286,10 +297,10 @@ def txn_rows(s: Session, iban: str = "", start: Optional[date] = None, end: Opti
         for r in out:
             if r["fin"] is not None:
                 r["sugg"] = sg.get(r["fin"].id)
-    links = offsets.partners(s, {r["fin"].id for r in out if r["off"]})
+    links = offsets.partners(s, {r["gegen"].id for r in out if r["off"]})
     for r in out:
         if r["off"]:
-            r["links"] = links[r["fin"].id]
+            r["links"] = links[r["gegen"].id]
     return out
 
 
@@ -305,9 +316,10 @@ def by_day(rows: list[dict]) -> list[tuple[str, list]]:
 
 def sums(rows: list[dict], single: bool) -> dict:
     """Summen der Auswahl; über alle Konten zählen eigene Umbuchungen nicht als Einnahme/Ausgabe."""
-    vals = [r["t"].amount for r in rows if single or not r["internal"]]
+    rows, n = [r for r in rows if single or not r["internal"]], len(rows)
+    vals = [r["t"].amount for r in rows]
     inc, out = round(sum(v for v in vals if v > 0), 2), round(sum(v for v in vals if v < 0), 2)
-    return {"ein": inc, "aus": out, "saldo": round(inc + out, 2), "n": len(rows),
+    return {"ein": inc, "aus": out, "saldo": round(inc + out, 2), "n": n,
             "off_ein": round(-sum(r["off"] for r in rows if r["off"] < 0), 2), "off_aus": round(sum(r["off"] for r in rows if r["off"] > 0), 2)}
 
 

@@ -2,6 +2,8 @@
 
 Ein Eingang kann auf mehrere Ausgaben verteilt werden und umgekehrt, auch mit Teilbeträgen. Der verrechnete Betrag zählt
 in Limits, Budget und Monatsübersicht weder als Ausgabe noch als Einnahme; Umsätze und Kontostand bleiben unverändert.
+Auch eine Umbuchung vom eigenen Konto (Rücklage, Selbstkredit) kann eine Ausgabe decken; Umbuchungen weg vom Hauptkonto
+sind keine Ausgaben und werden nicht angeboten.
 Vorgemerkte Umsätze sind ausgenommen, weil die Bank sie beim Buchen durch neue ersetzen kann."""
 
 from __future__ import annotations
@@ -44,11 +46,33 @@ def partners(s: Session, ids: set[int]) -> dict[int, list[dict]]:
     links = [o for o in s.query(FinOffset).order_by(FinOffset.id) if o.in_id in ids or o.out_id in ids]
     need = {i for o in links for i in (o.in_id, o.out_id)}
     txns = {t.id: t for t in s.query(FinTxn) if t.id in need} if need else {}
+    own = own_name(s)
     for o in links:
         for a, b in ((o.in_id, o.out_id), (o.out_id, o.in_id)):
             if a in ids and b in txns:
-                out[a].append({"t": txns[b], "amount": o.amount})
+                out[a].append({"t": txns[b], "amount": o.amount, "own": own(txns[b])})
     return out
+
+
+def own_name(s: Session):
+    """Funktion Umsatz → Name des eigenen Kontos auf der Gegenseite, leer bei Fremden."""
+    from .konten import names, own_ibans
+
+    nm, own = names(s), own_ibans(s)
+
+    def name(t: FinTxn) -> str:
+        iban = sepa.normalize_iban(t.iban)
+        return (nm.get(iban) or "eigenes Konto") if iban and iban in own else ""
+
+    return name
+
+
+def waiting(s: Session, t: FinTxn) -> list[FinTxn]:
+    """Vorgemerkte Gegenbuchungen: noch nicht wählbar, aber gut zu wissen, dass sie unterwegs sind."""
+    own = own_name(s)
+    q = s.query(FinTxn).filter(FinTxn.account_iban == t.account_iban, FinTxn.pending.is_(True),
+                               FinTxn.amount < 0 if t.amount > 0 else FinTxn.amount > 0)
+    return [x for x in q.order_by(FinTxn.id.desc()) if x.amount > 0 or not own(x)][:5]
 
 
 def links_of(s: Session, t: FinTxn) -> dict[int, float]:
@@ -60,9 +84,8 @@ def links_of(s: Session, t: FinTxn) -> dict[int, float]:
 def candidates(s: Session, t: FinTxn, everything: bool = False) -> list[dict]:
     """Mögliche Gegenbuchungen mit offenem Betrag: verrechnete zuerst, dann gleicher Betrag, dann die neuesten."""
     from .finance import Matcher
-    from .konten import own_ibans
 
-    adj, linked, own, matcher = nets(s), links_of(s, t), own_ibans(s), Matcher(s)
+    adj, linked, own, matcher = nets(s), links_of(s, t), own_name(s), Matcher(s)
     q = s.query(FinTxn).filter(FinTxn.account_iban == t.account_iban, FinTxn.pending.isnot(True),
                                FinTxn.amount < 0 if t.amount > 0 else FinTxn.amount > 0)
     if not everything and t.booking_date:
@@ -72,9 +95,9 @@ def candidates(s: Session, t: FinTxn, everything: bool = False) -> list[dict]:
     for x in q:
         used = linked.get(x.id, 0.0)
         free = round(abs(net(x, adj)) + used, 2)  # ohne diese Verrechnung noch frei
-        if x.id not in linked and (free < 0.005 or sepa.normalize_iban(x.iban) in own):
+        if x.id not in linked and (free < 0.005 or (x.amount < 0 and own(x))):
             continue
-        rows.append({"t": x, "cat": matcher.category(x), "used": used, "free": free,
+        rows.append({"t": x, "cat": matcher.category(x), "used": used, "free": free, "own": own(x),
                      "same": abs(free - abs(t.amount)) < 0.005})
     rows.sort(key=lambda r: (not r["used"], not r["same"], -(r["t"].booking_date or date.min).toordinal(), -r["t"].id))
     return rows
@@ -82,7 +105,7 @@ def candidates(s: Session, t: FinTxn, everything: bool = False) -> list[dict]:
 
 def save(s: Session, t: FinTxn, picks: dict[int, float]) -> float:
     """Verrechnung dieses Umsatzes ersetzen; wirft ValueError, wenn Beträge nicht aufgehen. → verrechnete Summe"""
-    adj, linked = nets(s), links_of(s, t)
+    adj, linked, own = nets(s), links_of(s, t), own_name(s)
     total = round(sum(picks.values()), 2)
     if total > abs(t.amount) + 0.004:
         raise ValueError(f"Zu viel verteilt: {_eur(total)} von {_eur(abs(t.amount))}")
@@ -90,6 +113,8 @@ def save(s: Session, t: FinTxn, picks: dict[int, float]) -> float:
         x = s.get(FinTxn, oid)
         if x is None or x.account_iban != t.account_iban or x.pending or t.pending or x.amount * t.amount >= 0:
             raise ValueError("Diese Buchung lässt sich nicht gegenrechnen")
+        if oid not in linked and own(t if t.amount < 0 else x):
+            raise ValueError("Umbuchungen auf eigene Konten zählen nicht als Ausgabe und lassen sich nicht gegenrechnen")
         free = round(abs(net(x, adj)) + linked.get(oid, 0.0), 2)
         if amount <= 0 or amount > free + 0.004:
             raise ValueError(f"{(x.name or x.purpose)[:40]}: möglich sind 0,01 € bis {_eur(free)}")
@@ -114,7 +139,7 @@ def offset_page(request: Request, tid: int, back: str = "", alle: int = 0, s: Se
     if t is None:
         raise HTTPException(404)
     return _page(request, "gegenrechnen.html", t=t, rows=[] if t.pending else candidates(s, t, bool(alle)),
-                 back=_back(back), alle=alle, days=DAYS)
+                 back=_back(back), alle=alle, days=DAYS, own=own_name(s)(t), own_of=own_name(s), waiting=waiting(s, t))
 
 
 @router.post("/admin/finanzen/gegenrechnen/{tid}")
