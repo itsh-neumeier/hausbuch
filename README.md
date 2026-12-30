@@ -410,6 +410,7 @@ Grundlage ist der Kontoauszug des Hauptkontos (CAMT/CSV). Derselbe Upload füllt
   Firmennamen raus. Alternativ Website eintragen oder Bild hochladen.
 - **KI-Zugänge** (Einstellungen → KI-Zugänge): mehrere Schlüssel für OpenAI und Google Gemini, je Zugang wählbar für Finanzprüfung,
   Kategorien und Firmensymbole. Fällt einer aus, übernimmt der nächste. Der Token-Verbrauch wird je Zugang und Zweck protokolliert.
+- **Ladeanzeige:** Balken und Hinweis bei Seitenwechsel und Absenden (nicht bei Downloads). Firmensymbole werden ohne Neuladen gespeichert.
 - **Dispo-Rahmen** (Einstellungen → Planung): zählt nie als verfügbares Geld. Er stuft die Warnungen ab (Puffer angegriffen, Konto
   rutscht in den Dispo, Dispo reicht nicht) samt Push. Die Budget-Seite zeigt je Monat den tiefsten Stand und die Tage im Minus.
 - Regelmäßige Zahlungen, die keine sind (z. B. einzelne Ausgleiche), lassen sich in der Vorschau ausblenden.

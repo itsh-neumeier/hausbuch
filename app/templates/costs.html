@@ -3,7 +3,7 @@
 <h1>Fixkosten &amp; Umlagen</h1>
 {% if buildings|length > 1 %}
 <form method="get" class="card"><label>Gebäude</label>
-  <select name="building" onchange="this.form.submit()">{% for b in buildings %}<option value="{{ b.id }}" {% if b.id == bid %}selected{% endif %}>{{ b.label }}</option>{% endfor %}</select>
+  <select name="building" onchange="this.form.requestSubmit()">{% for b in buildings %}<option value="{{ b.id }}" {% if b.id == bid %}selected{% endif %}>{{ b.label }}</option>{% endfor %}</select>
 </form>
 {% endif %}
 <p class="muted">Die Fixkosten des Stromanbieters (Grundpreis, Messstellenbetrieb) werden je Rechnung erfasst und automatisch gleichmäßig auf alle Parteien verteilt. Hier legst du <b>zusätzliche</b> Kosten an.</p>

@@ -10,7 +10,7 @@
 
 <div class="f-monthnav">
   {% if r.older %}<a class="btn sec" href="?m={{ r.older.key }}" aria-label="Früherer Monat: {{ r.older.label }}">‹</a>{% else %}<span class="btn sec off">‹</span>{% endif %}
-  <form method="get"><select name="m" aria-label="Monat" onchange="this.form.submit()">{% for p in r.months %}<option value="{{ p.key }}" {% if p.key == r.cur.key %}selected{% endif %}>{{ p.label }}</option>{% endfor %}</select></form>
+  <form method="get"><select name="m" aria-label="Monat" onchange="this.form.requestSubmit()">{% for p in r.months %}<option value="{{ p.key }}" {% if p.key == r.cur.key %}selected{% endif %}>{{ p.label }}</option>{% endfor %}</select></form>
   {% if r.newer %}<a class="btn sec" href="?m={{ r.newer.key }}" aria-label="Späterer Monat: {{ r.newer.label }}">›</a>{% else %}<span class="btn sec off">›</span>{% endif %}
   <span class="muted">{{ r.cur.span }}{% if r.running %}, läuft noch{% endif %}</span>
 </div>

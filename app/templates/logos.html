@@ -4,10 +4,10 @@
 {% set fin_title = 'Einstellungen' %}
 {% include "_fin_head.html" %}
 {% macro row(g) %}
-<details class="lg-row"><summary>
+<details class="lg-row" data-row="{{ g.key }}"><summary>
   <span class="tx-ic{{ ' has-logo' if g.url }}">{% if g.url %}<img src="{{ g.url }}" alt="" loading="lazy">{% else %}{{ g.name.strip()[:1]|upper }}{% endif %}</span>
   <span class="lg-name"><b>{{ g.name[:60] }}</b><span class="muted">{{ g.n }} {{ 'Umsatz' if g.n == 1 else 'Umsätze' }}{% if g.domain %} · {{ g.domain }}{% endif %}{% if g.source %} · {{ g.source }}{% endif %}{% if g.error %} · {{ g.error }}{% endif %}</span></span></summary>
-  <form method="post" action="/admin/finanzen/symbole" enctype="multipart/form-data" class="lg-form">
+  <form method="post" action="/admin/finanzen/symbole" enctype="multipart/form-data" class="lg-form" data-inplace>
     <input type="hidden" name="key" value="{{ g.key }}"><input type="hidden" name="name" value="{{ g.name[:200] }}">
     <label>Website der Firma<input type="text" name="domain" value="{{ g.domain }}" placeholder="firma.de" autocapitalize="off"></label>
     <label>oder eigenes Bild<input type="file" name="file" accept="image/png,image/jpeg,image/webp,image/gif,.ico"></label>

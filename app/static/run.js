@@ -45,7 +45,7 @@
   const head = document.getElementById("run-head");
   head.addEventListener("change", (e) => {
     if (e.target.name !== "month") head.elements.month.disabled = true;  // passenden Monat neu vorschlagen
-    head.submit();
+    head.requestSubmit();
   });
 
   const dialog = document.getElementById("keep-dialog");

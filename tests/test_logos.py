@@ -161,3 +161,20 @@ def test_own_image_and_removal(client, monkeypatch):
     assert "Bild hochladen" in client.post("/admin/finanzen/symbole", data={"key": k, "domain": "hofladen.de"}).text
     assert "entfernt" in client.post("/admin/finanzen/symbole", data={"key": k, "domain": ""}).text
     assert logos.url("Hofladen Beispiel") == ""
+
+
+def test_names_kept_from_the_ai_say_why(client):
+    from app import learn
+
+    assert logos.known("LBS SUED") == "lbs.de" and logos.known("SIGNAL IDUNA Gruppe") == "signal-iduna.de" and logos.known("98068 XXXL") == "xxxlutz.de"
+    assert not logos.known("Max Muster") and learn.is_merchant("Beispiel Gruppe", set()) and not learn.is_merchant("Max Muster", set())
+    with SessionLocal() as s:
+        s.add(AccountTxn(account_iban="DE1", booking_date=date.today(), amount=-5, name="Erna Unbekannt", purpose="x", digest="lg-why"))
+        s.commit()
+    try:
+        page = client.get("/admin/finanzen/symbole").text
+        assert 'data-row="ERNA UNBEKANNT"' in page and "könnte eine Person oder vertraulich sein" in page and "data-inplace" in page
+    finally:
+        with SessionLocal() as s:
+            s.query(AccountTxn).filter(AccountTxn.digest == "lg-why").delete()
+            s.commit()

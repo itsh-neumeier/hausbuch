@@ -262,3 +262,71 @@ document.addEventListener('toggle', (e) => {
 document.addEventListener('click', (e) => {
   document.querySelectorAll('.f-more[open]').forEach((d) => { if (!d.contains(e.target)) d.removeAttribute('open'); });
 });
+
+// Ladeanzeige bei Seitenwechsel und Absenden. Downloads und neue Fenster lassen die Seite stehen, dort bleibt sie aus.
+const busy = (() => {
+  const box = document.createElement('div');
+  box.className = 'busy'; box.hidden = true;
+  box.innerHTML = '<div class="busy-bar"></div><div class="busy-pill"><progress class="spin" aria-label="Wird geladen"></progress>Wird geladen …</div>';
+  document.body.append(box);
+  let btn = null, timer = 0;
+  const off = () => { clearTimeout(timer); box.hidden = true; if (btn) btn.classList.remove('is-busy'); btn = null; };
+  const on = (b) => { off(); box.hidden = false; if (b && b.matches('button')) { btn = b; b.classList.add('is-busy'); } timer = setTimeout(off, 120000); };
+  const stays = (url) => /\.(csv|xml|zip|pdf|json|ics)$/i.test(url.pathname) || url.origin !== location.origin;
+  window.addEventListener('click', (e) => {
+    const a = e.target instanceof Element && e.target.closest('a[href]');
+    if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || a.hasAttribute('download') || (a.target && a.target !== '_self')) return;
+    const url = new URL(a.href, location.href);
+    if (!/^https?:$/.test(url.protocol) || stays(url)) return;
+    if (url.hash && url.pathname === location.pathname && url.search === location.search) return;
+    on();
+  });
+  window.addEventListener('submit', (e) => {
+    const f = e.target, b = e.submitter;
+    if (e.defaultPrevented || !(f instanceof HTMLFormElement)) return;
+    const target = (b && b.getAttribute('formtarget')) || f.target, method = (b && b.getAttribute('formmethod')) || f.getAttribute('method');
+    if (method === 'dialog' || (target && target !== '_self') || stays(new URL((b && b.getAttribute('formaction')) || f.getAttribute('action') || '', location.href))) return;
+    on(b);
+  });
+  window.addEventListener('pageshow', off);  // Zurück-Taste: Seite kommt aus dem Zwischenspeicher
+  return { on, off };
+})();
+
+// Formulare mit data-inplace: speichern ohne Neuladen, nur die eigene Zeile ([data-row]) wird ersetzt
+(() => {
+  if (!document.querySelector('form[data-inplace]')) return;
+  const toast = document.createElement('div');
+  toast.className = 'toast'; toast.setAttribute('role', 'status');
+  document.body.append(toast);
+  let timer = 0;
+  const say = (text) => { toast.textContent = text; clearTimeout(timer); timer = setTimeout(() => { toast.textContent = ''; }, 7000); };
+  document.addEventListener('submit', async (e) => {
+    const f = e.target;
+    if (!(f instanceof HTMLFormElement) || !f.matches('[data-inplace]')) return;
+    e.preventDefault();
+    const row = f.closest('[data-row]');
+    if (row.getAttribute('aria-busy') === 'true') return;
+    row.setAttribute('aria-busy', 'true');
+    busy.on(e.submitter);
+    try {
+      const r = await fetch(f.action, { method: 'POST', body: new FormData(f) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+      if (new URL(r.url).pathname !== location.pathname) { location.href = r.url; return; }  // z. B. abgemeldet
+      const fresh = [...doc.querySelectorAll('[data-row]')].find((x) => x.dataset.row === row.dataset.row);
+      if (fresh) {
+        const src = (el) => (el.querySelector('summary img') || { src: '' }).src;
+        fresh.open = !src(fresh) || src(fresh) === src(row);  // zuklappen nur, wenn ein neues Symbol da ist
+        row.replaceWith(fresh);
+        fresh.querySelector('summary').focus({ preventScroll: true });
+      }
+      const msg = doc.querySelector('.msg');
+      say(msg ? msg.textContent.trim() : 'Gespeichert');
+    } catch (err) {
+      say(`Nicht gespeichert, bitte noch einmal versuchen (${err.message})`);
+    } finally {
+      busy.off();
+      row.removeAttribute('aria-busy');
+    }
+  });
+})();

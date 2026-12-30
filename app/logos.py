@@ -85,6 +85,24 @@ KNOWN = [(re.compile(p), d) for p, d in (line.rsplit(None, 1) for line in r"""
 \bDEUTSCHE POST deutschepost.de
 \bHUK\b huk.de
 \bALLIANZ\b allianz.de
+^LBS( |$) lbs.de
+\bSIGNAL IDUNA signal-iduna.de
+\bDEVK\b devk.de
+\bAXA\b axa.de
+\bDEBEKA\b debeka.de
+\bGENERALI\b generali.de
+\bVERSICHERUNGSKAMMER\b vkb.de
+^R V (VERSICHERUNG|ALLGEMEINE|LEBENS) ruv.de
+\bGOTHAER\b gothaer.de
+\bWUESTENROT\b wuestenrot.de
+\bLVM\b lvm.de
+\bBARMENIA\b barmenia.de
+\bHANSEMERKUR|\bHANSE MERKUR hansemerkur.de
+\bTECHNIKER KRANKENKASSE tk.de
+\bAOK\b aok.de
+\bBARMER\b barmer.de
+\bDAK\b dak.de
+\bXXXL xxxlutz.de
 \bADAC\b adac.de
 \bMCDONALD|\bMC DONALD mcdonalds.de
 \bBURGER KING\b burgerking.de
@@ -291,6 +309,7 @@ def merchants(s: Session, days: int = 400) -> list[dict]:
             continue
         g = out.setdefault(k, {"key": k, "name": name, "n": 0, "ask": False})
         g["n"] += 1
+        g["firm"] = g.get("firm") or is_merchant(name, pw) and not PRIVATE.search(k)
         # Händler hinter PayPal & Co. stehen nur im Verwendungszweck – der geht nie an die KI
         g["ask"] = g["ask"] or (not payee.merchant(t) and is_merchant(name, pw) and not PRIVATE.search(k))
     return sorted(out.values(), key=lambda g: -g["n"])
@@ -414,6 +433,9 @@ def page(request: Request, s: Session = Depends(get_session)):
         g.update(domain="" if d.startswith("upload:") else d, url=have.get(d, ""), error=errors.get(d, ""),
                  source={"ki": "KI", "hand": "von Hand"}.get(src.get(g["key"], ""), "bekannt" if d else ""))
         g["next"] = g["ask"] and g["key"] not in mapped and not d
+        if not d and not g["next"]:
+            g["error"] = "KI fand keine Website" if g["key"] in mapped else "nicht an die KI gegeben, steht nur im Verwendungszweck" if g["firm"] \
+                else "nicht an die KI gegeben, könnte eine Person oder vertraulich sein"
     return _page(request, "logos.html", st=get_settings(s), has_key=ai.available(s, "symbole"), ai_max=ai_max(get_settings(s)), running=_lock.locked(),
                  done=[g for g in rows if g["url"]], open=[g for g in rows if not g["url"]], ask=[g for g in rows if g["next"]])
 
