@@ -235,6 +235,11 @@ Basic-Auth erreichbar, aber durch Token, Signatur bzw. signierte Links geschütz
   Basic-Auth für Skripte gesperrt; dafür API-Schlüssel nutzen. Der Super-Admin kann die 2FA eines Benutzers zurücksetzen.
   Notfall (eigenes Handy weg, keine Codes): `APP_2FA_RESET=<benutzername>` setzen, Container neu starten, danach die
   Variable wieder leeren.
+- **Finanzen mit Fingerabdruck:** Bietet das Gerät Fingerabdruck oder Gesichtserkennung (WebAuthn, nur über HTTPS), lässt
+  sich der Finanzbereich damit sperren: Hinweis in der Finanzübersicht oder „Mein Konto“. Die Anmeldung bleibt bestehen,
+  Finanzen, Rücklagen, Benutzer und API-Schlüssel öffnen sich erst nach dem Scan und schließen nach 10 Minuten ohne
+  Nutzung. Gilt je Gerät und Domain. Ausweg ohne Scan: Code aus der Authenticator-App. Gespeichert wird nur der
+  öffentliche Schlüssel. Der Proxy muss den `Host` durchreichen.
 
 ### Eigene Domain für die Verwaltung
 

@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
-from . import accounts, ai, api, audit, auth, banking, check, hosts, konten, learn, logos, mandate, finance, reserves, branding, scope, invoice_import, mailbox, mailer, notes, notify, offsets, runs, service, start, victron, vrm, wa_cloud, whatsapp
+from . import accounts, ai, api, audit, auth, banking, check, hosts, konten, learn, logos, mandate, finance, reserves, branding, scope, invoice_import, mailbox, mailer, notes, notify, offsets, passkey, runs, service, start, victron, vrm, wa_cloud, whatsapp
 from .config import config
 from .db import (Allocation, Billing, Building, FixedCost, IgnoredInvoice, Party, User, SessionLocal, get_session, get_settings,
                  init_db, save_settings)
@@ -92,6 +92,7 @@ app.include_router(konten.router)
 app.include_router(notes.router)
 app.include_router(mandate.router)
 app.include_router(start.router)
+app.include_router(passkey.router)
 
 
 # --------------------------------------------------------------------------- Helfer
@@ -164,12 +165,12 @@ async def authenticate(request: Request, call_next):
     if not enabled or path.startswith(PUBLIC):
         return await call_next(request)
     user = request.state.user
-    renew = None
+    renew, lock = None, 0
     if user is not None and (cookie := request.cookies.get(auth.COOKIE)) and auth.needs_renewal(cookie):
         with SessionLocal() as s:  # Dauer-Login gleitend verlängern
             from .db import User as _U
             if (db_user := s.get(_U, user.id)) is not None:
-                renew = auth.make_cookie(s, db_user, auth.REMEMBER_DAYS)
+                renew = auth.make_cookie(s, db_user, auth.REMEMBER_DAYS, auth.cookie_lock(cookie))
     if user is None:
         if path.startswith("/api/"):
             return JSONResponse({"detail": "Anmeldung erforderlich"}, status_code=401)
@@ -198,8 +199,21 @@ async def authenticate(request: Request, call_next):
         if request.method == "GET":
             return RedirectResponse("/admin?msg=" + quote("Nur für Super-Admins"), status_code=303)
         return Response("Nur für Super-Admins", status_code=403)
+    if user.in_house and auth.cookie_lock(request.cookies.get(auth.COOKIE, "")):  # Finanzen mit Fingerabdruck gesperrt?
+        with SessionLocal() as s:
+            if lock := passkey.lock_of(s, request, user.id):
+                request.state.fin_locked = not passkey.unlocked(s, request, user.id, lock)
+                request.state.fin_lock = passkey.MINUTES
+        if lock and request.state.fin_locked and passkey.is_locked_path(path):
+            return passkey.ask(request)
     response = await call_next(request)
-    if renew:
+    if lock and passkey.is_locked_path(path):  # solange man arbeitet, bleibt offen
+        with SessionLocal() as s:
+            passkey.open_for(response, request, s, user.id, lock)
+    if renew and not any(c.startswith(auth.COOKIE + "=") for c in response.headers.getlist("set-cookie")):
+        if lock:
+            with SessionLocal() as s:
+                passkey.remember_device(response, request, s, user.id, lock)
         response.set_cookie(auth.COOKIE, renew, max_age=auth.REMEMBER_DAYS * 86400, httponly=True, samesite="lax",
                             secure=request.url.scheme == "https", path="/")
     return response

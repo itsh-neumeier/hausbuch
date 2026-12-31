@@ -12,9 +12,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
-from . import auth, branding, hosts, mailer, notify, scope
+from . import auth, branding, hosts, mailer, notify, passkey, scope
 from .config import config
-from .db import Billing, Building, Message, Party, PushSubscription, User, get_session, get_settings, save_settings
+from .db import Billing, Building, Message, Party, Passkey, PushSubscription, User, get_session, get_settings, save_settings
 from .render import invoice_html, invoice_pdf, party_result, pdf_name, period_text, templates
 
 router = APIRouter()
@@ -101,7 +101,10 @@ def _finish_login(request: Request, s: Session, u: User, remember: bool, nxt: st
     elif is_admin and nxt == "/" and not explicit_next:
         nxt = "/admin"
     resp = RedirectResponse(nxt, status_code=303)
-    _set_cookie(resp, request, auth.make_cookie(s, u, days), days)
+    lock = passkey.device_lock(s, request, u.id)
+    _set_cookie(resp, request, auth.make_cookie(s, u, days, lock), days)
+    if lock:  # gerade mit Passwort und Code angemeldet: Finanzen gleich offen
+        passkey.open_for(resp, request, s, u.id, lock)
     resp.set_cookie(branding.ROLE_COOKIE, "admin" if is_admin else "tenant", max_age=365 * 86400,
                     samesite="lax", secure=request.url.scheme == "https", path="/")
     resp.delete_cookie(auth.PENDING_COOKIE, path="/login")
@@ -147,6 +150,7 @@ async def login_2fa(request: Request, s: Session = Depends(get_session)):
 def logout():
     resp = _redirect("/login", "Abgemeldet.")
     resp.delete_cookie(auth.COOKIE, path="/")
+    resp.delete_cookie(passkey.UNLOCK, path="/")
     return resp
 
 
@@ -271,7 +275,9 @@ def account_page(request: Request, s: Session = Depends(get_session)):
     me = current(request)
     if me is None:
         return _redirect("/login")
-    return _page(request, "account.html", u=s.get(User, me.id))
+    keys = s.query(Passkey).filter(Passkey.user_id == me.id).order_by(Passkey.id).all() if me.in_house else []
+    return _page(request, "account.html", u=s.get(User, me.id), passkeys=keys, lock=passkey.lock_of(s, request, me.id),
+                 minutes=passkey.MINUTES)
 
 
 @router.post("/account")
@@ -297,10 +303,7 @@ async def account_save(request: Request, s: Session = Depends(get_session)):
     s.commit()
     resp = _redirect("/account", msg)
     if new:  # Sitzungsversion hat sich geändert → Cookie erneuern (Dauer-Login bleibt erhalten)
-        old = request.cookies.get(auth.COOKIE, "")
-        exp = auth.cookie_expiry(old) or 0
-        days = auth.REMEMBER_DAYS if exp - time.time() > 2 * 86400 else 0.5
-        _set_cookie(resp, request, auth.make_cookie(s, u, days), days)
+        _renew_cookie(resp, request, s, u)
     return resp
 
 
@@ -310,10 +313,10 @@ def _me_user(request: Request, s: Session) -> Optional[User]:
     return s.get(User, me.id) if me is not None else None
 
 
-def _renew_cookie(resp: Response, request: Request, s: Session, u: User) -> None:
-    exp = auth.cookie_expiry(request.cookies.get(auth.COOKIE, "")) or 0
-    days = auth.REMEMBER_DAYS if exp - time.time() > 2 * 86400 else 0.5
-    _set_cookie(resp, request, auth.make_cookie(s, u, days), days)
+def _renew_cookie(resp: Response, request: Request, s: Session, u: User, lock: Optional[int] = None) -> None:
+    old = request.cookies.get(auth.COOKIE, "")
+    days = auth.REMEMBER_DAYS if (auth.cookie_expiry(old) or 0) - time.time() > 2 * 86400 else 0.5
+    _set_cookie(resp, request, auth.make_cookie(s, u, days, auth.cookie_lock(old) if lock is None else lock), days)
 
 
 @router.get("/account/2fa", response_class=HTMLResponse)
@@ -466,6 +469,7 @@ async def user_save(request: Request, uid: int, s: Session = Depends(get_session
             return _redirect(f"/admin/users/{uid}", "Du kannst dich nicht selbst löschen.")
         if u.role == "superadmin" and _admins(s, exclude=u.id) == 0:
             return _redirect(f"/admin/users/{uid}", "Der letzte Super-Admin kann nicht gelöscht werden.")
+        passkey.drop_all(s, u.id)
         s.delete(u)
         s.commit()
         return _redirect("/admin/users", "Benutzer gelöscht")
@@ -538,6 +542,7 @@ def user_2fa_reset(request: Request, uid: int, s: Session = Depends(get_session)
         return _redirect(f"/admin/users/{uid}", "Die eigene Zwei-Faktor-Anmeldung unter „Mein Konto“ ändern.")
     u.totp_enabled, u.totp_secret, u.totp_recovery, u.totp_last = False, "", [], 0
     u.session_version = (u.session_version or 1) + 1
+    passkey.drop_all(s, u.id)  # verlorenes Handy: auch dessen Fingerabdruck gilt nicht mehr
     s.commit()
     return _redirect(f"/admin/users/{uid}", f"Zwei-Faktor-Anmeldung von „{u.username}“ zurückgesetzt – "
                      "beim nächsten Login wird sie neu eingerichtet.")

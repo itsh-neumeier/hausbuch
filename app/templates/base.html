@@ -18,7 +18,7 @@
 <link rel="stylesheet" href="/static/style.css?v={{ app_version }}">
 <script>document.documentElement.classList.add("js")</script>
 </head>
-<body>
+<body{% if request.state is defined and request.state.fin_lock and not request.state.fin_locked %} data-fin-lock{% endif %}>
 {% set me = request.state.user if request.state is defined else none %}
 {% set auth_on = request.state.auth_enabled if request.state is defined else false %}
 {% set is_admin_user = (not auth_on) or (me and me.is_admin) %}

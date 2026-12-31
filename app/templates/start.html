@@ -13,7 +13,9 @@
     </nav>
   </section>
   <section class="card st-area">
-    {% if fin %}
+    {% if locked %}
+    <a class="st-head" href="/admin/finanzen"><span class="st-ic">{{ icon('bank', 26) }}</span><span><b>Finanzen</b><span class="muted">Gesperrt, mit Fingerabdruck öffnen</span></span>{{ icon('chevron', 20) }}</a>
+    {% elif fin %}
     <a class="st-head" href="/admin/finanzen"><span class="st-ic">{{ icon('bank', 26) }}</span><span><b>Finanzen</b><span class="muted">Konten, Zahlungen und Budget</span></span>{{ icon('chevron', 20) }}</a>
     <div class="f-kv"><span>Guthaben</span><b>{{ fin.assets|eur }}</b></div>
     <div class="f-kv"><span>Frei bis {{ fin.d.end.strftime('%d.%m.') }} nach Budgets</span><b class="{{ 'neg' if fin.d.free is not none and fin.d.free < 0 }}">{{ fin.d.free|eur if fin.d.free is not none else '–' }}</b></div>

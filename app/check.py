@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from . import finance, learn, paket, reserves
 from .accounts import require_admin
 from .api import authenticate
-from .db import (AccountTxn, AiAccess, AiUsage, Allocation, BankAccess, Billing, Building, FixedCost, Logo, LogoImage, ReserveEntry, SelfLoan,
+from .db import (AccountTxn, AiAccess, AiUsage, Allocation, BankAccess, Billing, Building, FixedCost, Logo, LogoImage, Passkey, ReserveEntry, SelfLoan,
                  SepaExport, get_session, get_settings)
 from .service import for_building
 
@@ -191,7 +191,8 @@ def report(s: Session, building_ids: list) -> dict:
             "heute": date.today().isoformat(), "gebaeude": [building_report(s, b, clean) for b in q],
             "bankauftraege": [] if building_ids else bank_orders(s), "karten": {} if building_ids else cards(s),
             "budget": {} if building_ids else budget_state(s), "symbole": {} if building_ids else logo_state(s),
-            "ki": {} if building_ids else ai_state(s)}
+            "ki": {} if building_ids else ai_state(s),
+            "fingerabdruck": {} if building_ids else {"geraete": s.query(Passkey).count()}}
 
 
 def _json(data: dict) -> Response:

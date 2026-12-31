@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Finanzen entsperren{% endblock %}
+{% block content %}
+<div class="auth-box">
+<img src="/static/favicon.svg" alt="" class="logo-big">
+<h1>Finanzen entsperren</h1>
+<div class="card">
+  <button type="button" data-passkey="get" data-auto data-next="{{ next }}" style="width:100%">Mit Fingerabdruck entsperren</button>
+  <p class="pk-msg" role="status" data-passkey-msg></p>
+  <details class="pk-code"><summary>{{ "Stattdessen Code aus der Authenticator-App" if totp else "Stattdessen Passwort eingeben" }}</summary>
+  <form method="post" action="/account/entsperren">
+    <input type="hidden" name="next" value="{{ next }}">
+    {% if totp %}<label for="pk-code">6-stelliger Code oder Wiederherstellungscode</label>
+    <input type="text" id="pk-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 A-Za-z\-]*" maxlength="14" required>
+    {% else %}<label for="pk-code">Passwort</label>
+    <input type="password" id="pk-code" name="code" autocomplete="current-password" required>{% endif %}
+    <button class="sec">Entsperren</button>
+  </form></details>
+</div>
+</div>
+{% endblock %}

@@ -23,11 +23,11 @@ SUPER_ONLY = ("/admin/users", "/admin/settings", "/admin/whatsapp", "/admin/mail
 _BANKING_GET = re.compile("|".join((
     r"/admin/finanzen", r"/admin/finanzen/(umsaetze|umsaetze\.csv|monat|budget|limits|zahlung|freigabe)",
     r"/admin/finanzen/konto(/[A-Za-z0-9]+)?", r"/admin/finanzen/kommentare", r"/admin/finanzen/lastschriften", r"/admin/finanzen/gegenrechnen/\d+", r"/admin/finanzen/symbol/\d+", r"/admin/reserves",
-    r"/admin/bank/job/\d+/poll", r"/account(/2fa)?", r"/api/push/config")))
+    r"/admin/bank/job/\d+/poll", r"/account(/2fa|/entsperren)?", r"/api/push/config")))
 _BANKING_POST = re.compile("|".join((
     r"/admin/finanzen/(txn|gegenrechnen|budget|kommentar|lastschriften)/\d+", r"/admin/finanzen/kommentare/\d+/delete", r"/admin/finanzen/limits", r"/admin/finanzen/erwartet",
     r"/admin/bank/(refresh|transfer)", r"/admin/bank/(export|job)/\d+", r"/admin/bank/export/\d+/(pause|unclear)",
-    r"/account", r"/account/2fa/(enable|recovery|disable|renew)", r"/api/push/(subscribe|unsubscribe|test)")))
+    r"/account", r"/account/entsperren", r"/account/passkey/(options|register|verify|\d+/delete)", r"/account/2fa/(enable|recovery|disable|renew)", r"/api/push/(subscribe|unsubscribe|test)")))
 
 
 def banking_allowed(method: str, path: str) -> bool:

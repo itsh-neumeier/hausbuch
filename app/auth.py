@@ -120,8 +120,9 @@ def _sign(secret: bytes, msg: str) -> str:
     return hmac.new(secret, msg.encode(), hashlib.sha256).hexdigest()[:40]
 
 
-def make_cookie(s: Session, u: User, days: float) -> str:
-    msg = f"{u.id}.{int(time.time() + days * 86400)}.{u.session_version or 1}"
+def make_cookie(s: Session, u: User, days: float, lock: int = 0) -> str:
+    """``lock``: Nummer des Passkeys, mit dem Finanzen auf diesem Gerät gesperrt sind (siehe passkey.py)."""
+    msg = f"{u.id}.{int(time.time() + days * 86400)}.{u.session_version or 1}" + (f".{lock}" if lock else "")
     return base64.urlsafe_b64encode(f"{msg}.{_sign(_secret(s), msg)}".encode()).decode()
 
 
@@ -136,6 +137,15 @@ def cookie_expiry(value: str) -> Optional[int]:
         return None
 
 
+def cookie_lock(value: str) -> int:
+    """Passkey-Nummer aus der Sitzung (0 = ohne Sperre). Nur für bereits geprüfte Cookies."""
+    try:
+        parts = base64.urlsafe_b64decode(value.encode()).decode().split(".")
+        return int(parts[3]) if len(parts) == 5 else 0
+    except (ValueError, UnicodeDecodeError):
+        return 0
+
+
 def needs_renewal(value: str) -> bool:
     """Dauer-Login („angemeldet bleiben“) gleitend verlängern: wer die App mindestens einmal im Jahr öffnet,
     bleibt dauerhaft angemeldet. Kurze Sitzungen (ohne Häkchen) werden nicht verlängert."""
@@ -148,8 +158,10 @@ def needs_renewal(value: str) -> bool:
 
 def user_from_cookie(s: Session, value: str) -> Optional[User]:
     try:
-        uid, exp, ver, sig = base64.urlsafe_b64decode(value.encode()).decode().split(".")
-        msg = f"{uid}.{exp}.{ver}"
+        msg, _, sig = base64.urlsafe_b64decode(value.encode()).decode().rpartition(".")
+        uid, exp, ver, *lock = msg.split(".")
+        if len(lock) > 1:
+            return None
         if not hmac.compare_digest(_sign(_secret(s), msg), sig) or int(exp) < time.time():
             return None
         u = s.get(User, int(uid))

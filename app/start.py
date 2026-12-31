@@ -32,11 +32,12 @@ def start(request: Request, s: Session = Depends(get_session)):
         todos.append({"level": "niedrig", "title": "Noch einzurichten", "sub": ", ".join(missing),
                       "href": "/admin/settings" if scope.is_super() else "/admin/parties"})
     fin = None
-    if scope.is_super():
+    locked = getattr(request.state, "fin_locked", False)  # Beträge erst nach dem Fingerabdruck
+    if scope.is_super() and not locked:
         from . import konten
 
         fin = konten.summary(s)
         todos = sorted(todos + konten.todos(s, fin["d"], fin["res"], fin["exports"]), key=lambda x: ["hoch", "mittel", "niedrig"].index(x["level"]))
     parties = scope.filter_query(s.query(Party).filter(Party.active.is_(True)), Party.building_id).count()
     return _page(request, "start.html", drafts=len(drafts), last=next((b for b in billings if b.status == "final"), None),
-                 parties=parties, fin=fin, todos=todos, billings_url=BILLINGS)
+                 parties=parties, fin=fin, locked=locked, todos=todos, billings_url=BILLINGS)

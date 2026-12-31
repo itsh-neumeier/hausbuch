@@ -122,6 +122,22 @@ class User(Base):
     totp_recovery: Mapped[list] = mapped_column(JSON, default=list)  # SHA-256 der Wiederherstellungscodes
 
 
+class Passkey(Base):
+    """Fingerabdruck/Gesichtserkennung je Gerät (WebAuthn): entsperrt den Finanzbereich, siehe app/passkey.py."""
+
+    __tablename__ = "passkeys"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    rp_id: Mapped[str] = mapped_column(String(255), default="")  # Domain, für die er gilt
+    credential_id: Mapped[str] = mapped_column(Text, unique=True)
+    public_key: Mapped[str] = mapped_column(Text, default="")
+    sign_count: Mapped[int] = mapped_column(Integer, default=0)
+    transports: Mapped[list] = mapped_column(JSON, default=list)
+    name: Mapped[str] = mapped_column(String(100), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+    last_used: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
 class BankAccess(Base):
     """FinTS-Bankzugang (PIN/TAN): Umsatz- und Saldenabruf, Überweisungen mit TAN-Freigabe."""
 

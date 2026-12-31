@@ -330,3 +330,98 @@ const busy = (() => {
     }
   });
 })();
+
+// Finanzen mit Fingerabdruck (WebAuthn): einrichten ([data-passkey=create]) und entsperren ([data-passkey=get])
+(() => {
+  const toBytes = (v) => Uint8Array.from(atob(v.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(v.length / 4) * 4, '=')), (c) => c.charCodeAt(0));
+  const toText = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const say = (text) => document.querySelectorAll('[data-passkey-msg]').forEach((el) => { el.textContent = text; });
+  const post = async (url, body) => {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(data.error || `Server antwortet mit ${r.status}`), { server: true, status: r.status });
+    return data;
+  };
+  const ids = (list) => (list || []).map((c) => ({ ...c, id: toBytes(c.id) }));
+
+  async function run(kind) {
+    const o = await post(`/account/passkey/options?kind=${kind}`);
+    o.challenge = toBytes(o.challenge);
+    if (kind === 'create') { o.user.id = toBytes(o.user.id); o.excludeCredentials = ids(o.excludeCredentials); } else o.allowCredentials = ids(o.allowCredentials);
+    const c = await navigator.credentials[kind]({ publicKey: o });
+    const r = c.response, response = { clientDataJSON: toText(r.clientDataJSON) };
+    if (kind === 'create') {
+      response.attestationObject = toText(r.attestationObject);
+      response.transports = r.getTransports ? r.getTransports() : [];
+    } else {
+      response.authenticatorData = toText(r.authenticatorData);
+      response.signature = toText(r.signature);
+      if (r.userHandle) response.userHandle = toText(r.userHandle);
+    }
+    const data = { id: c.id, rawId: toText(c.rawId), type: c.type, response };
+    try {
+      await post(`/account/passkey/${kind === 'create' ? 'register' : 'verify'}`, data);
+    } catch (err) {  // Server kennt den Schlüssel nicht: Passwortmanager darf ihn ausblenden
+      const gone = kind === 'create' ? err.server : err.status === 404;
+      if (gone && PublicKeyCredential.signalUnknownCredential) {
+        await PublicKeyCredential.signalUnknownCredential({ rpId: kind === 'create' ? o.rp.id : o.rpId, credentialId: c.id }).catch(() => {});
+      }
+      throw err;
+    }
+  }
+
+  async function start(btn, auto) {
+    if (btn.disabled) return;
+    btn.disabled = true;
+    say('');
+    try {
+      try { await run(btn.dataset.passkey); } catch (err) {
+        // schon vorhanden (z. B. vom Handy auf das Tablet übertragen): einmal scannen genügt
+        if (btn.dataset.passkey === 'create' && err.name === 'InvalidStateError') await run('get'); else throw err;
+      }
+      busy.on();
+      location.replace(btn.dataset.next);
+    } catch (err) {
+      btn.disabled = false;
+      if (auto && !err.server) return;  // Browser verlangt einen Tipp auf den Knopf, oder abgebrochen
+      say(err.server ? err.message : err.name === 'NotAllowedError' ? 'Abgebrochen. Bitte noch einmal versuchen.' : `Fingerabdruck nicht möglich (${err.name}).`);
+    }
+  }
+
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-passkey]');
+    if (btn) start(btn, false);
+    if (e.target.closest('[data-passkey-later]')) {
+      localStorage.setItem('pk-later', '1');
+      e.target.closest('[data-passkey-hint]').hidden = true;
+    }
+  });
+
+  const available = async () => !!(window.PublicKeyCredential && navigator.credentials
+    && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(() => false));
+  const offers = document.querySelectorAll('[data-passkey-offer]');
+  if (offers.length) {
+    available().then((ok) => {
+      offers.forEach((el) => { el.hidden = !ok || (el.hasAttribute('data-passkey-hint') && localStorage.getItem('pk-later') === '1'); });
+      document.querySelectorAll('[data-passkey-none]').forEach((el) => { el.hidden = ok; });
+    });
+  }
+  const auto = document.querySelector('[data-passkey][data-auto]');
+  if (auto) {
+    if (window.PublicKeyCredential) start(auto, true);
+    else { auto.disabled = true; say('Dieser Browser unterstützt hier keinen Fingerabdruck.'); }
+  }
+
+  // App kommt wieder in den Vordergrund: Ist die Zeit abgelaufen, gleich zur Entsperrseite
+  if (document.body.hasAttribute('data-fin-lock')) {
+    let last = Date.now();
+    const look = async () => {
+      if (document.visibilityState !== 'visible' || Date.now() - last < 60000) return;
+      last = Date.now();
+      const r = await fetch('/account/entsperren?status=1').then((x) => x.json()).catch(() => null);
+      if (r && r.locked) location.replace('/account/entsperren?next=' + encodeURIComponent(location.pathname + location.search));
+    };
+    document.addEventListener('visibilitychange', look);
+    window.addEventListener('pageshow', (e) => { if (e.persisted) { last = 0; look(); } });
+  }
+})();

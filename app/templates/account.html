@@ -19,6 +19,22 @@
   {% else %}<p class="muted">Schützt das Konto zusätzlich mit einem 6-stelligen Code aus einer Authenticator-App (z. B. Google/Microsoft Authenticator, Aegis, 2FAS).</p>{% endif %}
   <a class="btn sec" href="/account/2fa">{{ "Verwalten" if u.totp_enabled else "Einrichten" }}</a>
 </div>
+{% if request.state.user and request.state.user.in_house %}
+<div class="card" id="fingerabdruck" style="max-width:560px">
+  <h2 style="margin-top:0">Finanzen mit Fingerabdruck</h2>
+  <p class="muted">Fingerabdruck oder Gesichtserkennung öffnet die Finanzen. Nach {{ minutes }} Minuten ohne Nutzung ist ein neuer Scan nötig. Gilt je Gerät, der Fingerabdruck selbst bleibt auf dem Gerät.</p>
+  {% if lock %}<p>✅ Auf diesem Gerät aktiv.</p>
+  {% else %}<div data-passkey-offer hidden><button type="button" data-passkey="create" data-next="/account?msg=Fingerabdruck+eingerichtet">Auf diesem Gerät einrichten</button></div>
+  <p class="muted" data-passkey-none hidden>Dieses Gerät oder dieser Browser bietet hier keinen Fingerabdruck an.</p>
+  <p class="pk-msg" role="status" data-passkey-msg></p>{% endif %}
+  {% for k in passkeys %}
+  <form method="post" action="/account/passkey/{{ k.id }}/delete" class="pk-row" onsubmit="return confirm('Fingerabdruck für dieses Gerät entfernen?')">
+    <span><b>{{ k.name }}</b>{% if k.id == lock %} (dieses Gerät){% endif %}<span class="muted">eingerichtet {{ k.created_at.strftime('%d.%m.%Y') }}{% if k.last_used %}, zuletzt {{ k.last_used.strftime('%d.%m.%Y %H:%M') }}{% endif %}</span></span>
+    <button class="sec small">Entfernen</button>
+  </form>
+  {% endfor %}
+</div>
+{% endif %}
 {% set me_ = request.state.user %}
 {% with push_text = ("Benachrichtigung auf diesem Gerät, bei neuen Abrechnungen und Mitteilungen der Hausverwaltung (z. B. geplante Wasserabschaltung)." if me_ and not me_.is_admin else "Benachrichtigung auf diesem Gerät, sobald eine neue Stromrechnung eingegangen ist.") %}{% include "_push.html" %}{% endwith %}
 {% endblock %}

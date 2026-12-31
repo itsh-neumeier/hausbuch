@@ -5,6 +5,12 @@
 {% set fin_title = 'Finanzen' %}
 {% include "_fin_head.html" %}
 
+{% if request.state.user and not request.state.fin_lock %}
+<div class="card pk-offer" data-passkey-offer data-passkey-hint hidden>
+  <div><b>Finanzen mit Fingerabdruck schützen?</b><span class="muted">Auf diesem Gerät bleibt die Anmeldung bestehen, die Finanzen öffnen sich nur mit Scan.</span><span class="pk-msg" role="status" data-passkey-msg></span></div>
+  <div class="pk-actions"><button type="button" data-passkey="create" data-next="/admin/finanzen?msg=Fingerabdruck+eingerichtet">Einrichten</button><button type="button" class="sec" data-passkey-later>Nicht hier</button></div>
+</div>
+{% endif %}
 {% if not has_access %}
 <div class="warn">Noch kein Bankzugang. <a href="/admin/bank">Bank verbinden</a>, dann erscheinen hier alle Konten mit Salden und
 Umsätzen – oder einen <a href="/admin/finanzen/einstellungen#import">Kontoauszug als Datei einlesen</a>.</div>
