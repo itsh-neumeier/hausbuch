@@ -17,8 +17,12 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="stylesheet" href="/static/style.css?v={{ app_version }}">
 <script>document.documentElement.classList.add("js")</script>
+{% set fin_open = request.state is defined and request.state.fin_open %}
+{% if fin_open %}<script>/* Finanzen mit Fingerabdruck: App neu geöffnet → erst scannen, Beträge bis dahin nicht zeigen */
+try { if (!sessionStorage.getItem("fin-open")) { document.documentElement.classList.add("fin-wait");
+  location.replace("/account/entsperren?sperren=1&next=" + encodeURIComponent(location.pathname + location.search)); } } catch (e) {}</script>{% endif %}
 </head>
-<body{% if request.state is defined and request.state.fin_lock and not request.state.fin_locked %} data-fin-lock{% endif %}>
+<body{% if fin_open %} data-fin-lock{% endif %}>
 {% set me = request.state.user if request.state is defined else none %}
 {% set auth_on = request.state.auth_enabled if request.state is defined else false %}
 {% set is_admin_user = (not auth_on) or (me and me.is_admin) %}

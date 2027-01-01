@@ -4,7 +4,7 @@
 <div class="auth-box">
 <img src="/static/favicon.svg" alt="" class="logo-big">
 <h1>Bestätigungscode</h1>
-<form method="post" action="/login/2fa" class="card">
+<form method="post" action="/login/2fa" class="card" data-fin-open>
   <input type="hidden" name="next" value="{{ next }}">
   <label>6-stelliger Code aus der Authenticator-App</label>
   <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 A-Za-z-]*" maxlength="14" required autofocus style="font-size:1.4rem;letter-spacing:.2em;text-align:center">

@@ -8,7 +8,7 @@
   <button type="button" data-passkey="get" data-auto data-next="{{ next }}" style="width:100%">Mit Fingerabdruck entsperren</button>
   <p class="pk-msg" role="status" data-passkey-msg></p>
   <details class="pk-code"><summary>{{ "Stattdessen Code aus der Authenticator-App" if totp else "Stattdessen Passwort eingeben" }}</summary>
-  <form method="post" action="/account/entsperren">
+  <form method="post" action="/account/entsperren" data-fin-open>
     <input type="hidden" name="next" value="{{ next }}">
     {% if totp %}<label for="pk-code">6-stelliger Code oder Wiederherstellungscode</label>
     <input type="text" id="pk-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 A-Za-z\-]*" maxlength="14" required>

@@ -204,6 +204,7 @@ async def authenticate(request: Request, call_next):
             if lock := passkey.lock_of(s, request, user.id):
                 request.state.fin_locked = not passkey.unlocked(s, request, user.id, lock)
                 request.state.fin_lock = passkey.MINUTES
+                request.state.fin_open = not request.state.fin_locked and (path == "/admin" or passkey.is_locked_path(path))
         if lock and request.state.fin_locked and passkey.is_locked_path(path):
             return passkey.ask(request)
     response = await call_next(request)

@@ -57,6 +57,10 @@ def register(c, dev):
     return c.post("/account/passkey/register", json=dev.create(options(c, "create").json()))
 
 
+def scan(c, dev):
+    return c.post("/account/passkey/verify", json=dev.get(options(c, "get").json())).status_code
+
+
 def goto(c, path):
     r = c.get(path, follow_redirects=False)
     return r.headers.get("location", "") if r.status_code in (302, 303) else r.status_code
@@ -82,9 +86,14 @@ def test_lock_and_unlock(chef):
     assert goto(c, "/admin/finanzen") == 200  # ohne Einrichtung ändert sich nichts
     assert "data-passkey-hint" in c.get("/admin/finanzen").text
     assert register(c, dev).status_code == 200
-    page = c.get("/admin/finanzen").text  # frisch eingerichtet: offen
-    assert "data-fin-lock" in page and "data-passkey-hint" not in page
-    lock_now(c)
+    assert goto(c, "/admin/finanzen").startswith("/account/entsperren")  # gleich nach dem Einrichten gesperrt
+    assert scan(c, dev) == 200
+    page = c.get("/admin/finanzen").text
+    assert "data-fin-lock" in page and "fin-wait" in page and "data-passkey-hint" not in page
+    assert "data-fin-lock" in c.get("/admin").text and "data-fin-lock" not in c.get("/admin/abrechnungen").text
+    # App neu geöffnet: Oberfläche sperrt sofort wieder
+    assert goto(c, "/account/entsperren?sperren=1&next=/admin/finanzen") == "/account/entsperren?next=/admin/finanzen"
+    assert scan(c, dev) == 200 and goto(c, "/account/entsperren?sperren=1&next=/admin") == "/admin"
     for path in ("/admin/finanzen", "/admin/finanzen/umsaetze", "/admin/reserves", "/admin/bank", "/admin/pruefung", "/admin/users", "/admin/api-keys"):
         assert goto(c, path).startswith("/account/entsperren?next=" + path), path
     assert goto(c, "/admin/abrechnungen") == 200  # Immobilie bleibt ohne Scan offen

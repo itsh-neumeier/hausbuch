@@ -588,3 +588,4 @@ table.pots tr.grp td{background:var(--bg);font-weight:600;color:var(--muted);fon
 .pk-actions button{margin:0}
 .pk-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0 0;margin:10px 0 0;border-top:1px solid var(--line)}
 .pk-row button{margin:0;flex:none}
+.fin-wait body{visibility:hidden}

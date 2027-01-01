@@ -368,7 +368,11 @@ const busy = (() => {
       }
       throw err;
     }
+    if (kind === 'get') opened();
   }
+
+  const opened = () => { try { sessionStorage.setItem('fin-open', '1'); } catch (e) { /* ohne Speicher gilt nur die Zeitgrenze */ } };
+  document.addEventListener('submit', (e) => { if (e.target.matches('form[data-fin-open]')) opened(); });
 
   async function start(btn, auto) {
     if (btn.disabled) return;
@@ -414,12 +418,21 @@ const busy = (() => {
 
   // App kommt wieder in den Vordergrund: Ist die Zeit abgelaufen, gleich zur Entsperrseite
   if (document.body.hasAttribute('data-fin-lock')) {
-    let last = Date.now();
+    let last = Date.now(), away = 0, typed = false;
+    const here = () => encodeURIComponent(location.pathname + location.search);
+    document.addEventListener('input', () => { typed = true; });
     const look = async () => {
-      if (document.visibilityState !== 'visible' || Date.now() - last < 60000) return;
+      if (document.visibilityState !== 'visible') { away = Date.now(); return; }
+      // 2 Minuten weg: sperren. Nicht bei halb ausgefüllten Formularen oder während die Bank auf die TAN wartet
+      if (away && Date.now() - away > 120000 && !typed && !document.getElementById('vorgang')) {
+        document.documentElement.classList.add('fin-wait');
+        location.replace('/account/entsperren?sperren=1&next=' + here());
+        return;
+      }
+      if (Date.now() - last < 60000) return;
       last = Date.now();
       const r = await fetch('/account/entsperren?status=1').then((x) => x.json()).catch(() => null);
-      if (r && r.locked) location.replace('/account/entsperren?next=' + encodeURIComponent(location.pathname + location.search));
+      if (r && r.locked) location.replace('/account/entsperren?next=' + here());
     };
     document.addEventListener('visibilitychange', look);
     window.addEventListener('pageshow', (e) => { if (e.persisted) { last = 0; look(); } });

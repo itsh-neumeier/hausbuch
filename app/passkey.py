@@ -2,7 +2,8 @@
 
 Die Sperre gilt je Gerät: Beim Einrichten kommt die Nummer des Passkeys signiert in die Sitzung (``auth.make_cookie``),
 sie lässt sich also nicht durch Löschen eines Cookies umgehen. Nach dem Scan ist der Finanzbereich offen, bis
-``MINUTES`` lang nichts passiert. Der Fingerabdruck selbst bleibt auf dem Gerät, hier liegt nur der öffentliche Schlüssel.
+``MINUTES`` lang nichts passiert. Die Oberfläche sperrt früher: bei jedem neuen Öffnen der App und nach kurzer Zeit im
+Hintergrund (``base.html`` und ``app.js``, Adresse ``PAGE?sperren=1``). Der Fingerabdruck selbst bleibt auf dem Gerät, hier liegt nur der öffentliche Schlüssel.
 """
 
 from __future__ import annotations
@@ -109,7 +110,7 @@ def _me(request: Request, s: Session) -> Optional[User]:
 
 
 def _next(value: str) -> str:
-    return value if value.startswith("/admin") else "/admin/finanzen"
+    return value if value.startswith("/admin") or value.split("?")[0] == "/account" else "/admin/finanzen"
 
 
 def _rp(request: Request) -> tuple[str, list[str]]:
@@ -146,7 +147,7 @@ def _error(text: str, status: int = 400) -> JSONResponse:
 
 
 @router.get(PAGE, response_class=HTMLResponse)
-def unlock_page(request: Request, next: str = "", status: int = 0, s: Session = Depends(get_session)):
+def unlock_page(request: Request, next: str = "", status: int = 0, sperren: int = 0, s: Session = Depends(get_session)):
     from .accounts import _page
 
     u = _me(request, s)
@@ -154,6 +155,10 @@ def unlock_page(request: Request, next: str = "", status: int = 0, s: Session = 
     locked = bool(pid) and not unlocked(s, request, u.id, pid)
     if status:  # Abfrage der App, wenn sie wieder in den Vordergrund kommt
         return JSONResponse({"locked": locked})
+    if sperren and pid:  # App neu geöffnet oder länger im Hintergrund
+        resp = RedirectResponse(f"{PAGE}?next={quote(_next(next))}" if is_locked_path(_next(next).split("?")[0]) else _next(next), status_code=303)
+        resp.delete_cookie(UNLOCK, path="/")
+        return resp
     if not locked:
         return RedirectResponse(_next(next), status_code=303)
     return _page(request, "entsperren.html", next=_next(next), totp=u.totp_enabled)
@@ -209,14 +214,17 @@ def options(request: Request, kind: str = "get", s: Session = Depends(get_sessio
     return Response(webauthn.options_to_json(opts), media_type="application/json")
 
 
-def _lock_session(request: Request, s: Session, u: User, pid: int) -> JSONResponse:
-    """Sitzung und Gerät an den Passkey binden und gleich öffnen."""
+def _lock_session(request: Request, s: Session, u: User, pid: int, unlock: bool) -> JSONResponse:
+    """Sitzung und Gerät an den Passkey binden; offen erst nach einem Scan."""
     from .accounts import _renew_cookie
 
     resp = JSONResponse({"ok": True})
     _renew_cookie(resp, request, s, u, lock=pid)
     remember_device(resp, request, s, u.id, pid)
-    open_for(resp, request, s, u.id, pid)
+    if unlock:
+        open_for(resp, request, s, u.id, pid)
+    else:
+        resp.delete_cookie(UNLOCK, path="/")
     return resp
 
 
@@ -247,7 +255,7 @@ async def register(request: Request, s: Session = Depends(get_session)):
                   name=device_name(request.headers.get("user-agent", "")))
     s.add(row)
     s.commit()
-    return _lock_session(request, s, u, row.id)
+    return _lock_session(request, s, u, row.id, unlock=False)
 
 
 @router.post("/account/passkey/verify")
@@ -273,7 +281,7 @@ async def verify(request: Request, s: Session = Depends(get_session)):
         return _error("Der Fingerabdruck konnte nicht geprüft werden.")
     row.sign_count, row.last_used = done.new_sign_count, datetime.now()
     s.commit()
-    return _lock_session(request, s, u, row.id)
+    return _lock_session(request, s, u, row.id, unlock=True)
 
 
 @router.post("/account/passkey/{pid}/delete")
@@ -283,7 +291,7 @@ def delete(request: Request, pid: int, s: Session = Depends(get_session)):
         return RedirectResponse("/login", status_code=303)
     mine = lock_of(s, request, u.id)
     if mine and not unlocked(s, request, u.id, mine):
-        return RedirectResponse(PAGE, status_code=303)
+        return RedirectResponse(f"{PAGE}?next=/account", status_code=303)
     row = s.get(Passkey, pid)
     if row is not None and row.user_id == u.id:
         s.delete(row)
